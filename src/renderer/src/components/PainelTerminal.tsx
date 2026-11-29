@@ -231,8 +231,52 @@ function Sessao({ ilha, agente, sessao, ativa, tema, onTitulo, onSaiu }: PropsSe
         term.clearSelection()
         return false
       }
+      // Ctrl+V fica com o navegador, que dispara o `paste` tratado logo abaixo.
+      if (e.type === 'keydown' && e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'v') return false
       return true
     })
+
+    // Caminhos com espaço vão entre aspas, como faz o Windows Terminal ao arrastar.
+    const colarCaminhos = (caminhos: string[]): void => {
+      const texto = caminhos.map((c) => (/\s/.test(c) ? `"${c}"` : c)).join(' ')
+      if (texto) term.paste(texto)
+    }
+
+    // O xterm só cola texto. Imagem (print) ou arquivo copiado vira o caminho no
+    // disco, que o `claude` e afins reconhecem e anexam.
+    const aoColar = (e: ClipboardEvent): void => {
+      if (e.clipboardData?.getData('text/plain')) return
+      e.preventDefault()
+      e.stopPropagation()
+      void window.api.terminal.colarArquivo().then((caminho) => {
+        if (caminho) colarCaminhos([caminho])
+      })
+    }
+    elemento.addEventListener('paste', aoColar, true)
+
+    // Arrastar arquivos para o terminal cola os caminhos deles.
+    const aoArrastarPorCima = (e: DragEvent): void => {
+      if (!e.dataTransfer?.types.includes('Files')) return
+      e.preventDefault()
+      e.stopPropagation()
+      e.dataTransfer.dropEffect = 'copy'
+    }
+    const aoSoltar = (e: DragEvent): void => {
+      const arquivos = [...(e.dataTransfer?.files ?? [])]
+      if (arquivos.length === 0) return
+      e.preventDefault()
+      e.stopPropagation()
+      colarCaminhos(arquivos.map((a) => window.api.sistema.caminhoDoArquivo(a)).filter(Boolean))
+      term.focus()
+    }
+    // Sem deixar subir: a cortina de "soltar para mover ao mapa" não vale aqui.
+    const segurarArraste = (e: DragEvent): void => {
+      if (e.dataTransfer?.types.includes('Files')) e.stopPropagation()
+    }
+    elemento.addEventListener('dragenter', segurarArraste)
+    elemento.addEventListener('dragleave', segurarArraste)
+    elemento.addEventListener('dragover', aoArrastarPorCima)
+    elemento.addEventListener('drop', aoSoltar)
 
     // A saída pode chegar antes de o `abrir` responder: guarda até saber o id.
     const pendente: Array<[number, string]> = []
@@ -272,6 +316,11 @@ function Sessao({ ilha, agente, sessao, ativa, tema, onTitulo, onSaiu }: PropsSe
       encerrado = true
       if (agente) useStore.getState().marcarAgenteAberto(agente, false)
       observador.disconnect()
+      elemento.removeEventListener('paste', aoColar, true)
+      elemento.removeEventListener('dragover', aoArrastarPorCima)
+      elemento.removeEventListener('drop', aoSoltar)
+      elemento.removeEventListener('dragenter', segurarArraste)
+      elemento.removeEventListener('dragleave', segurarArraste)
       pararDeOuvir()
       pararDeOuvirSaida()
       if (idPty.current !== null) window.api.terminal.fechar(idPty.current)

@@ -246,6 +246,11 @@ export interface OrganizadorApi {
     escrever(id: number, dados: string): void
     redimensionar(id: number, colunas: number, linhas: number): void
     fechar(id: number): void
+    /**
+     * Imagem ou arquivo na área de transferência, como caminho no disco (a imagem
+     * é salva num PNG temporário). `null` quando ali só há texto, ou nada.
+     */
+    colarArquivo(): Promise<string | null>
     /** Saída de todos os shells; quem ouve filtra pelo id. Devolve o unsubscribe. */
     aoReceber(callback: (id: number, dados: string) => void): () => void
     aoSair(callback: (id: number, codigo: number) => void): () => void
@@ -274,6 +279,7 @@ export const CANAIS = {
   terminalEscrever: 'terminal:escrever',
   terminalRedimensionar: 'terminal:redimensionar',
   terminalFechar: 'terminal:fechar',
+  terminalColarArquivo: 'terminal:colar-arquivo',
   terminalDados: 'terminal:dados',
   terminalSaiu: 'terminal:saiu',
 

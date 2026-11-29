@@ -1,4 +1,4 @@
-import { ipcMain, type WebContents } from 'electron'
+import { app, clipboard, ipcMain, type WebContents } from 'electron'
 import { promises as fs } from 'node:fs'
 import { basename, delimiter, extname, join } from 'node:path'
 import { spawn, type IPty } from 'node-pty'
@@ -105,6 +105,29 @@ async function programaDaAba(
   return { arquivo: caminho, args: comando.args, cwd: pasta }
 }
 
+/**
+ * O que colar quando a área de transferência não tem texto: o xterm só sabe colar
+ * texto, então imagem vira um PNG temporário e arquivo copiado no Explorer vira o
+ * caminho dele. CLIs como o `claude` reconhecem o caminho de uma imagem colada e
+ * a anexam.
+ */
+async function arquivoDaAreaDeTransferencia(): Promise<string | null> {
+  if (process.platform === 'win32') {
+    // Arquivo copiado no Explorer: caminho em UTF-16, terminado em NUL.
+    const nome = clipboard.readBuffer('FileNameW').toString('utf16le').replace(/\0.*$/s, '')
+    if (nome) return nome
+  }
+  const imagem = clipboard.readImage()
+  if (imagem.isEmpty()) return null
+  const pasta = join(app.getPath('temp'), 'archipel-imagens')
+  await fs.mkdir(pasta, { recursive: true })
+  const agora = new Date()
+  const carimbo = agora.toISOString().replace(/[:.]/g, '-')
+  const caminho = join(pasta, `imagem-${carimbo}.png`)
+  await fs.writeFile(caminho, imagem.toPNG())
+  return caminho
+}
+
 function fechar(id: number): void {
   const sessao = sessoes.get(id)
   if (!sessao) return
@@ -193,6 +216,8 @@ export function registrarTerminal(): void {
       }
     }
   )
+
+  ipcMain.handle(CANAIS.terminalColarArquivo, () => arquivoDaAreaDeTransferencia())
 
   ipcMain.on(CANAIS.terminalFechar, (_evento, id: unknown) => {
     if (typeof id === 'number') fechar(id)

@@ -99,6 +99,7 @@ const api: OrganizadorApi = {
     redimensionar: (id: number, colunas: number, linhas: number): void =>
       ipcRenderer.send(CANAIS.terminalRedimensionar, id, colunas, linhas),
     fechar: (id: number): void => ipcRenderer.send(CANAIS.terminalFechar, id),
+    colarArquivo: (): Promise<string | null> => ipcRenderer.invoke(CANAIS.terminalColarArquivo),
     aoReceber: (callback: (id: number, dados: string) => void): (() => void) => {
       const ouvinte = (_evento: unknown, id: number, dados: string): void => callback(id, dados)
       ipcRenderer.on(CANAIS.terminalDados, ouvinte)
