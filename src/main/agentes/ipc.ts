@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process'
 import { promises as fs } from 'node:fs'
 import { basename, join } from 'node:path'
 import { promisify } from 'node:util'
-import { CANAIS, type Agente, type Resultado, type Time } from '@shared/types'
+import { CANAIS, MOTORES, type Agente, type MotorAgente, type Resultado, type Time } from '@shared/types'
 import { obterRaiz } from '../vault/config'
 import { escreverAtomico } from '../vault/io'
 import {
@@ -195,7 +195,7 @@ function agenteDoRenderer(valor: unknown): Agente {
     typeof x === 'string' && x.trim().length > 0 ? x.trim() : null
   return {
     nome: typeof v.nome === 'string' ? v.nome.trim() : '',
-    motor: v.motor === 'gemini' ? 'gemini' : 'claude',
+    motor: MOTORES.includes(v.motor as MotorAgente) ? (v.motor as MotorAgente) : 'claude',
     modelo: textoOuNulo(v.modelo),
     ilha: textoOuNulo(v.ilha),
     funcao: typeof v.funcao === 'string' ? v.funcao : ''

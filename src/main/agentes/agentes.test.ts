@@ -134,6 +134,54 @@ describe('motores', () => {
     expect(agy.args).toEqual(['--model', 'gemini-3.8-flash-medium', '--conversation', 'g1'])
   })
 
+  it('codex: tarefa pelo stdin, JSONL, retoma pelo id', () => {
+    const programador = { ...revisor, nome: 'dev', motor: 'codex' as const, modelo: 'gpt-x' }
+    const c = comandoDelegado(programador, 'voce', 'faça X', 'PROMPT', null)
+    expect(c.programa).toBe('codex')
+    expect(c.args).toEqual([
+      'exec',
+      '--json',
+      '--skip-git-repo-check',
+      '-c',
+      'sandbox_mode="workspace-write"',
+      '-m',
+      'gpt-x',
+      '-'
+    ])
+    expect(c.entrada).toContain('PROMPT')
+    expect(c.entrada).toContain('faça X')
+    const seguinte = comandoDelegado(programador, 'voce', 'mais', 'PROMPT', 'uuid-1')
+    expect(seguinte.args.slice(0, 2)).toEqual(['exec', 'resume'])
+    expect(seguinte.args.slice(-2)).toEqual(['uuid-1', '-'])
+    expect(seguinte.entrada).not.toContain('PROMPT')
+  })
+
+  it('codex: sessão interativa e retomada', () => {
+    const programador = { ...revisor, nome: 'dev', motor: 'codex' as const, modelo: null }
+    const nova = comandoInterativo(programador, 'P')
+    expect(nova.programa).toBe('codex')
+    expect(nova.args[0]).toContain('P')
+    expect(comandoInterativo(programador, 'P', 'uuid-1').args).toEqual(['resume', 'uuid-1'])
+  })
+
+  it('codex: lê os eventos JSONL', () => {
+    const ok = [
+      '{"type":"thread.started","thread_id":"t1"}',
+      '2026-12-05T01:27:26Z ERROR ruído de log',
+      '{"type":"turn.started"}',
+      '{"type":"item.completed","item":{"id":"i0","type":"agent_message","text":"pronto"}}',
+      '{"type":"turn.completed","usage":{}}'
+    ].join('\n')
+    expect(lerSaida('codex', ok, '', 0)).toEqual({ ok: true, resposta: 'pronto', sessao: 't1' })
+    const ruim = [
+      '{"type":"thread.started","thread_id":"t2"}',
+      '{"type":"error","message":"Reconnecting... 1/5"}',
+      '{"type":"turn.failed","error":{"message":"sem login"}}'
+    ].join('\n')
+    expect(lerSaida('codex', ruim, '', 1)).toEqual({ ok: false, resposta: 'sem login', sessao: 't2' })
+    expect(lerSaida('codex', '', 'codex: erro', 1).resposta).toBe('codex: erro')
+  })
+
   it('lê a saída JSON dos dois motores', () => {
     expect(
       lerSaida('gemini', '{"conversation_id":"g1","status":"SUCCESS","response":"[MAHI68] oi\\n"}', '', 0)

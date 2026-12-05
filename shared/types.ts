@@ -105,9 +105,9 @@ export interface Versoes {
 export type Idioma = 'pt' | 'en'
 
 /** Qual programa de linha de comando dá vida ao agente. `gemini` roda pelo `agy`. */
-export type MotorAgente = 'claude' | 'gemini'
+export type MotorAgente = 'claude' | 'gemini' | 'codex'
 
-export const MOTORES: MotorAgente[] = ['claude', 'gemini']
+export const MOTORES: MotorAgente[] = ['claude', 'gemini', 'codex']
 
 /**
  * Um agente do time: separado das ilhas (não é "cada ilha um agente"), mas

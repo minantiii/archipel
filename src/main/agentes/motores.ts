@@ -19,7 +19,11 @@ export interface Comando {
   entrada: string | null
 }
 
-const NOME_MOTOR: Record<MotorAgente, string> = { claude: 'Claude', gemini: 'Gemini' }
+const NOME_MOTOR: Record<MotorAgente, string> = {
+  claude: 'Claude',
+  gemini: 'Gemini',
+  codex: 'Codex'
+}
 
 /** Primeira linha não vazia da função: o resumo que os colegas veem. */
 export function resumoDaFuncao(funcao: string): string {
@@ -92,6 +96,18 @@ export function comandoInterativo(agente: Agente, prompt: string, sessao: string
       entrada: null
     }
   }
+  if (agente.motor === 'codex') {
+    // Sem prompt de sistema no `codex` também: o papel vai como primeira mensagem.
+    if (sessao) return { programa: 'codex', args: ['resume', ...modeloCodex(agente), sessao], entrada: null }
+    return {
+      programa: 'codex',
+      args: [
+        ...modeloCodex(agente),
+        `${prompt}\n\nResponda só com uma linha dizendo quem você é e espere as instruções.`
+      ],
+      entrada: null
+    }
+  }
   // Retomando, o `agy` já tem o papel na conversa: não precisa apresentá-lo de novo.
   if (sessao) {
     return { programa: 'agy', args: [...modelo, '--conversation', sessao], entrada: null }
@@ -107,6 +123,11 @@ export function comandoInterativo(agente: Agente, prompt: string, sessao: string
     ],
     entrada: null
   }
+}
+
+/** `-m modelo` do `codex`, que vale tanto na sessão quanto no `exec`. */
+function modeloCodex(agente: Agente): string[] {
+  return agente.modelo ? ['-m', agente.modelo] : []
 }
 
 /** Tarefa delegada: roda sem janela, do começo ao fim, e devolve JSON. */
@@ -139,6 +160,17 @@ ${tarefaPura}`
       entrada: tarefa
     }
   }
+  if (agente.motor === 'codex') {
+    // A tarefa vai pelo stdin (`-`): sem limite de tamanho de argumento nem
+    // problema com tarefa que começa com `-`. Eventos saem em JSONL.
+    const mensagemCodex = sessao ? tarefa : `${prompt}\n\n---\n\nTarefa:\n${tarefa}`
+    const comum = ['--json', '--skip-git-repo-check', '-c', 'sandbox_mode="workspace-write"', ...modeloCodex(agente)]
+    return {
+      programa: 'codex',
+      args: sessao ? ['exec', 'resume', ...comum, sessao, '-'] : ['exec', ...comum, '-'],
+      entrada: mensagemCodex
+    }
+  }
   // Na primeira mensagem o papel vai junto; ao continuar, o `agy` já o tem.
   const mensagem = sessao ? tarefa : `${prompt}\n\n---\n\nTarefa:\n${tarefa}`
   return {
@@ -169,7 +201,45 @@ export interface Saida {
  * Lê o JSON que o motor imprimiu. Saída que não é JSON (erro antes de começar,
  * login vencido) volta inteira como resposta, para quem pediu ver o motivo.
  */
+/**
+ * O `codex exec --json` imprime um evento por linha: `thread.started` (id da
+ * conversa), `item.completed` com `agent_message` (a resposta) e, se falhar,
+ * `turn.failed` ou `error`. Linhas que não são JSON (logs) são ignoradas.
+ */
+function lerSaidaCodex(stdout: string, stderr: string, codigo: number): Saida {
+  let sessao: string | null = null
+  let resposta = ''
+  let erro = ''
+  let falhou = false
+  for (const linha of stdout.split(/\r?\n/)) {
+    if (!linha.startsWith('{')) continue
+    let evento: Record<string, unknown>
+    try {
+      evento = JSON.parse(linha) as Record<string, unknown>
+    } catch {
+      continue
+    }
+    if (evento.type === 'thread.started' && typeof evento.thread_id === 'string') {
+      sessao = evento.thread_id
+    } else if (evento.type === 'item.completed') {
+      const item = (evento.item ?? {}) as Record<string, unknown>
+      if (item.type === 'agent_message' && typeof item.text === 'string') resposta = item.text
+    } else if (evento.type === 'turn.failed') {
+      falhou = true
+      const e = (evento.error ?? {}) as Record<string, unknown>
+      if (typeof e.message === 'string') erro = e.message
+    } else if (evento.type === 'error' && typeof evento.message === 'string' && !erro) {
+      // As tentativas de reconexão também vêm como `error`; só vale se o turno falhar.
+      erro = evento.message
+    }
+  }
+  if (codigo === 0 && !falhou && resposta) return { ok: true, resposta, sessao }
+  const motivo = erro || stderr.trim() || resposta
+  return { ok: false, resposta: motivo || `O motor saiu com código ${codigo}.`, sessao }
+}
+
 export function lerSaida(motor: MotorAgente, stdout: string, stderr: string, codigo: number): Saida {
+  if (motor === 'codex') return lerSaidaCodex(stdout, stderr, codigo)
   const bruto = stdout.trim()
   const inicio = bruto.indexOf('{')
   try {

@@ -10,7 +10,11 @@ import { useStore } from '../state/store'
  * eles (o que um pediu ao outro e o que voltou).
  */
 
-const NOME_MOTOR: Record<MotorAgente, string> = { claude: 'Claude', gemini: 'Gemini (agy)' }
+const NOME_MOTOR: Record<MotorAgente, string> = {
+  claude: 'Claude',
+  gemini: 'Gemini (agy)',
+  codex: 'Codex'
+}
 
 /** Sugestões do campo de modelo. Vazio continua valendo (o padrão do motor). */
 const MODELOS: Record<MotorAgente, string[]> = {
@@ -21,7 +25,8 @@ const MODELOS: Record<MotorAgente, string[]> = {
     'gemini-3.8-flash-high',
     'gemini-3.8-flash-medium',
     'gemini-3.8-flash-low'
-  ]
+  ],
+  codex: []
 }
 
 function higienizar(texto: string): string {

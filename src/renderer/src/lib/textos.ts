@@ -120,13 +120,17 @@ const PT = {
   terminalNovaAba: 'Nova aba (na ilha selecionada)',
   terminalFecharAba: 'Fechar aba',
   terminalEsconder: "Esconder o terminal (Ctrl+')",
+  terminalMaximizar: 'Aumentar o terminal',
+  terminalRestaurar: 'Voltar ao tamanho anterior',
+  terminalConfirmarFechar: (nome: string) =>
+    `Fechar a sessão ${nome}? O que estiver rodando nela será interrompido.`,
   abrirNoTerminalEmbutido: 'Abrir no terminal do Archipel',
 
   // Agentes
   agentes: 'Agentes',
   agentesAlternar: 'Time de agentes',
   agentesVazio:
-    'Nenhum agente ainda. Um agente é um Claude ou um Gemini com nome, função e uma pasta de trabalho. Eles passam tarefas uns aos outros.',
+    'Nenhum agente ainda. Um agente é um Claude, um Gemini ou um Codex com nome, função e uma pasta de trabalho. Eles passam tarefas uns aos outros.',
   agenteNovo: 'Novo agente',
   agenteNovoNaIlha: 'Novo agente nesta ilha',
   agenteNome: 'Nome',
@@ -277,12 +281,16 @@ const EN: typeof PT = {
   terminalNovaAba: 'New tab (in the selected island)',
   terminalFecharAba: 'Close tab',
   terminalEsconder: "Hide the terminal (Ctrl+')",
+  terminalMaximizar: 'Enlarge the terminal',
+  terminalRestaurar: 'Back to previous size',
+  terminalConfirmarFechar: (nome: string) =>
+    `Close the ${nome} session? Whatever is running in it will be stopped.`,
   abrirNoTerminalEmbutido: 'Open in the Archipel terminal',
 
   agentes: 'Agents',
   agentesAlternar: 'Agent team',
   agentesVazio:
-    'No agents yet. An agent is a Claude or a Gemini with a name, a role and a working folder. They hand tasks to each other.',
+    'No agents yet. An agent is a Claude, a Gemini or a Codex with a name, a role and a working folder. They hand tasks to each other.',
   agenteNovo: 'New agent',
   agenteNovoNaIlha: 'New agent on this island',
   agenteNome: 'Name',
