@@ -1788,10 +1788,15 @@ body.redimensionando-terminal {
   font-size: 16px !important;
 }
 
-.terminal-esconder {
+.terminal-maximizar {
   align-self: center;
   height: 24px;
   margin-left: auto;
+}
+
+.terminal-esconder {
+  align-self: center;
+  height: 24px;
 }
 
 .terminal-corpo {

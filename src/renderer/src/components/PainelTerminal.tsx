@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
+import { Unicode11Addon } from '@xterm/addon-unicode11'
+import { WebglAddon } from '@xterm/addon-webgl'
+import { WebLinksAddon } from '@xterm/addon-web-links'
 import '@xterm/xterm/css/xterm.css'
 import { TERMINAIS, type TemaId } from '../lib/tema'
 import { useStore } from '../state/store'
+import { TIPO_ARRASTE } from './Sidebar'
 
 /**
  * Terminal embutido, no rodapé do mapa.
@@ -27,6 +31,26 @@ interface Aba {
 }
 
 const FONTE = "'Cascadia Mono', 'Cascadia Code', Consolas, 'Courier New', monospace"
+
+const CHAVE_FONTE = 'archipel:terminal-fonte'
+const FONTE_PADRAO = 14
+const FONTE_MINIMA = 9
+const FONTE_MAXIMA = 28
+
+/** Tamanho da letra, o mesmo em todas as abas e lembrado entre aberturas. */
+function fonteSalva(): number {
+  const n = Number(localStorage.getItem(CHAVE_FONTE))
+  return Number.isFinite(n) && n >= FONTE_MINIMA && n <= FONTE_MAXIMA ? n : FONTE_PADRAO
+}
+
+/** Avisa todas as sessões abertas de que o tamanho da letra mudou. */
+const EVENTO_FONTE = 'archipel:terminal-fonte'
+
+function mudarFonte(novo: number): void {
+  const limitado = Math.min(FONTE_MAXIMA, Math.max(FONTE_MINIMA, Math.round(novo)))
+  localStorage.setItem(CHAVE_FONTE, String(limitado))
+  window.dispatchEvent(new Event(EVENTO_FONTE))
+}
 
 interface Props {
   visivel: boolean
@@ -67,6 +91,26 @@ export default function PainelTerminal({
     abasAtuais.current = lista
     setAbas(lista)
     setAtiva(chave)
+  }
+
+  // Maximizar guarda a altura de antes para o segundo clique voltar a ela.
+  const alturaAntes = useRef<number | null>(null)
+  const alturaMaxima = (): number => Math.max(ALTURA_MINIMA_TERMINAL, window.innerHeight - 200)
+  const maximizado = altura >= alturaMaxima() - 2
+  const alternarMaximizar = (): void => {
+    if (maximizado) {
+      onAltura(alturaAntes.current ?? ALTURA_PADRAO_TERMINAL)
+      alturaAntes.current = null
+    } else {
+      alturaAntes.current = altura
+      onAltura(alturaMaxima())
+    }
+  }
+
+  /** Fechar a aba mata o processo; numa sessão de agente isso perde a conversa em andamento. */
+  const pedirParaFechar = (aba: Aba): void => {
+    if (aba.agente && !window.confirm(t.terminalConfirmarFechar(aba.titulo))) return
+    fecharAba(aba.chave)
   }
 
   const fecharAba = (chave: number): void => {
@@ -129,7 +173,7 @@ export default function PainelTerminal({
             key={aba.chave}
             className={aba.chave === ativa ? 'terminal-aba ativa' : 'terminal-aba'}
             onClick={() => setAtiva(aba.chave)}
-            onAuxClick={(e) => e.button === 1 && fecharAba(aba.chave)}
+            onAuxClick={(e) => e.button === 1 && pedirParaFechar(aba)}
             title={aba.titulo}
           >
             <span>{aba.titulo}</span>
@@ -137,7 +181,7 @@ export default function PainelTerminal({
               className="terminal-fechar-aba"
               onClick={(e) => {
                 e.stopPropagation()
-                fecharAba(aba.chave)
+                pedirParaFechar(aba)
               }}
               aria-label={t.terminalFecharAba}
             >
@@ -152,6 +196,14 @@ export default function PainelTerminal({
           aria-label={t.terminalNovaAba}
         >
           +
+        </button>
+        <button
+          className="terminal-maximizar"
+          onClick={alternarMaximizar}
+          title={maximizado ? t.terminalRestaurar : t.terminalMaximizar}
+          aria-label={maximizado ? t.terminalRestaurar : t.terminalMaximizar}
+        >
+          {maximizado ? '❐' : '▢'}
         </button>
         <button className="terminal-esconder" onClick={alternarTerminal} title={t.terminalEsconder}>
           ⌄
@@ -203,38 +255,48 @@ function Sessao({ ilha, agente, sessao, ativa, tema, onTitulo, onSaiu }: PropsSe
 
     const term = new Terminal({
       fontFamily: FONTE,
-      fontSize: 13,
+      fontSize: fonteSalva(),
       lineHeight: 1.15,
       cursorBlink: true,
       cursorStyle: 'bar',
-      scrollback: 5000,
+      scrollback: 20000,
       allowTransparency: false,
+      // O addon de Unicode 11 usa a API proposta do xterm.
+      allowProposedApi: true,
       theme: TERMINAIS[useStore.getState().tema]
     })
     const fit = new FitAddon()
     term.loadAddon(fit)
+    // Largura certa de emoji, caixas e símbolos que o Claude e o Codex desenham;
+    // sem isto as colunas se desalinham e a tela "suja" a cada redesenho.
+    term.loadAddon(new Unicode11Addon())
+    term.unicode.activeVersion = '11'
+    // Links http(s) clicáveis (Ctrl+clique); a janela abre no navegador do sistema.
+    term.loadAddon(new WebLinksAddon())
     term.open(elemento)
+    // WebGL redesenha rápido e sem piscar os painéis que o Claude/Codex atualizam
+    // o tempo todo. Se a placa de vídeo não der conta, cai no desenho padrão.
+    try {
+      const webgl = new WebglAddon()
+      webgl.onContextLoss(() => webgl.dispose())
+      term.loadAddon(webgl)
+    } catch {
+      // Sem WebGL: segue com o renderizador comum.
+    }
     terminal.current = term
     ajuste.current = fit
     if (elemento.offsetWidth > 0) fit.fit()
 
-    // Ctrl+C com texto selecionado copia, em vez de mandar interrupção ao shell.
-    term.attachCustomKeyEventHandler((e) => {
-      if (
-        e.type === 'keydown' &&
-        e.ctrlKey &&
-        !e.shiftKey &&
-        e.key === 'c' &&
-        term.hasSelection()
-      ) {
-        void navigator.clipboard.writeText(term.getSelection())
-        term.clearSelection()
-        return false
-      }
-      // Ctrl+V fica com o navegador, que dispara o `paste` tratado logo abaixo.
-      if (e.type === 'keydown' && e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'v') return false
+    // Escreve no processo; antes de ele abrir (`idPty` nulo) não há para onde.
+    const enviar = (dados: string): void => {
+      if (idPty.current !== null) window.api.terminal.escrever(idPty.current, dados)
+    }
+
+    const copiarSelecao = (): boolean => {
+      if (!term.hasSelection()) return false
+      void navigator.clipboard.writeText(term.getSelection())
       return true
-    })
+    }
 
     // Caminhos com espaço vão entre aspas, como faz o Windows Terminal ao arrastar.
     const colarCaminhos = (caminhos: string[]): void => {
@@ -242,8 +304,65 @@ function Sessao({ ilha, agente, sessao, ativa, tema, onTitulo, onSaiu }: PropsSe
       if (texto) term.paste(texto)
     }
 
-    // O xterm só cola texto. Imagem (print) ou arquivo copiado vira o caminho no
-    // disco, que o `claude` e afins reconhecem e anexam.
+    // O xterm só cola texto. Sem texto na área de transferência, imagem (print) ou
+    // arquivo copiado vira o caminho no disco, que o `claude` e afins anexam.
+    const colarDaAreaDeTransferencia = async (): Promise<void> => {
+      let texto = ''
+      try {
+        texto = await navigator.clipboard.readText()
+      } catch {
+        // Sem permissão de leitura: tenta como arquivo.
+      }
+      if (texto) {
+        term.paste(texto)
+        return
+      }
+      const caminho = await window.api.terminal.colarArquivo()
+      if (caminho) colarCaminhos([caminho])
+    }
+
+    // Atalhos. O Ctrl+C só copia quando há seleção; sem ela, é a interrupção de sempre.
+    term.attachCustomKeyEventHandler((e) => {
+      if (e.type !== 'keydown') return true
+      const tecla = e.key.toLowerCase()
+      const ctrl = e.ctrlKey && !e.altKey && !e.metaKey
+
+      if (ctrl && !e.shiftKey && tecla === 'c' && term.hasSelection()) {
+        copiarSelecao()
+        term.clearSelection()
+        return false
+      }
+      // Ctrl+Shift+C: copiar sempre (o mesmo do Windows Terminal).
+      if (ctrl && e.shiftKey && tecla === 'c') {
+        copiarSelecao()
+        return false
+      }
+      // Ctrl+V, Ctrl+Shift+V e Shift+Insert ficam com o navegador, que dispara o
+      // `paste` tratado logo abaixo.
+      if ((ctrl && tecla === 'v') || (e.shiftKey && !e.ctrlKey && e.key === 'Insert')) return false
+
+      // Shift+Enter: nova linha na mensagem do Claude/Codex sem enviar (Esc+Enter).
+      if (agente && e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.altKey) {
+        enviar('\x1b\r')
+        return false
+      }
+
+      // Zoom da letra: Ctrl+= / Ctrl+- / Ctrl+0.
+      if (ctrl && !e.shiftKey && (e.key === '=' || e.key === '+')) {
+        mudarFonte(term.options.fontSize! + 1)
+        return false
+      }
+      if (ctrl && !e.shiftKey && e.key === '-') {
+        mudarFonte(term.options.fontSize! - 1)
+        return false
+      }
+      if (ctrl && !e.shiftKey && e.key === '0') {
+        mudarFonte(FONTE_PADRAO)
+        return false
+      }
+      return true
+    })
+
     const aoColar = (e: ClipboardEvent): void => {
       if (e.clipboardData?.getData('text/plain')) return
       e.preventDefault()
@@ -254,29 +373,72 @@ function Sessao({ ilha, agente, sessao, ativa, tema, onTitulo, onSaiu }: PropsSe
     }
     elemento.addEventListener('paste', aoColar, true)
 
-    // Arrastar arquivos para o terminal cola os caminhos deles.
-    const aoArrastarPorCima = (e: DragEvent): void => {
-      if (!e.dataTransfer?.types.includes('Files')) return
+    // Botão direito, como no Windows Terminal: com seleção copia, sem seleção cola.
+    const aoBotaoDireito = (e: MouseEvent): void => {
       e.preventDefault()
       e.stopPropagation()
-      e.dataTransfer.dropEffect = 'copy'
+      if (copiarSelecao()) term.clearSelection()
+      else void colarDaAreaDeTransferencia()
+    }
+    elemento.addEventListener('contextmenu', aoBotaoDireito, true)
+
+    // Ctrl + roda do mouse muda o tamanho da letra.
+    const aoRolar = (e: WheelEvent): void => {
+      if (!e.ctrlKey) return
+      e.preventDefault()
+      e.stopPropagation()
+      mudarFonte(term.options.fontSize! + (e.deltaY < 0 ? 1 : -1))
+    }
+    elemento.addEventListener('wheel', aoRolar, { capture: true, passive: false })
+
+    const aoMudarFonte = (): void => {
+      term.options.fontSize = fonteSalva()
+      if (elemento.offsetWidth > 0) fit.fit()
+    }
+    window.addEventListener(EVENTO_FONTE, aoMudarFonte)
+
+    // Arrastar para o terminal: arquivos viram caminhos; texto solto (link, trecho
+    // de outro app) vira o próprio texto. Tudo na fase de captura e sem deixar subir,
+    // para a cortina de "soltar para mover ao mapa" e os ouvintes da janela não
+    // atrapalharem. O `dragenter` também precisa de `preventDefault`: sem ele o
+    // Chromium às vezes recusa o drop.
+    const traz = (e: DragEvent, tipo: string): boolean => !!e.dataTransfer?.types.includes(tipo)
+    // Ilha arrastada da lista também leva `text/plain`, mas é do mapa, não do terminal.
+    const aceita = (e: DragEvent): boolean =>
+      !traz(e, TIPO_ARRASTE) && (traz(e, 'Files') || traz(e, 'text/plain'))
+    const aoArrastarPorCima = (e: DragEvent): void => {
+      if (!aceita(e)) return
+      e.preventDefault()
+      e.stopPropagation()
+      e.dataTransfer!.dropEffect = 'copy'
     }
     const aoSoltar = (e: DragEvent): void => {
-      const arquivos = [...(e.dataTransfer?.files ?? [])]
-      if (arquivos.length === 0) return
+      if (!aceita(e)) return
       e.preventDefault()
       e.stopPropagation()
-      colarCaminhos(arquivos.map((a) => window.api.sistema.caminhoDoArquivo(a)).filter(Boolean))
+      const arquivos = [...(e.dataTransfer?.files ?? [])]
+      if (arquivos.length > 0) {
+        colarCaminhos(arquivos.map((a) => window.api.sistema.caminhoDoArquivo(a)).filter(Boolean))
+      } else {
+        const texto = e.dataTransfer?.getData('text/plain') ?? ''
+        if (texto) term.paste(texto)
+      }
       term.focus()
     }
-    // Sem deixar subir: a cortina de "soltar para mover ao mapa" não vale aqui.
     const segurarArraste = (e: DragEvent): void => {
-      if (e.dataTransfer?.types.includes('Files')) e.stopPropagation()
+      if (!aceita(e)) return
+      e.preventDefault()
+      e.stopPropagation()
     }
-    elemento.addEventListener('dragenter', segurarArraste)
-    elemento.addEventListener('dragleave', segurarArraste)
-    elemento.addEventListener('dragover', aoArrastarPorCima)
-    elemento.addEventListener('drop', aoSoltar)
+    const alvosDoArraste: Array<[string, (e: DragEvent) => void]> = [
+      ['dragenter', segurarArraste],
+      ['dragleave', segurarArraste],
+      ['dragover', aoArrastarPorCima],
+      ['drop', aoSoltar]
+    ]
+    for (const [nome, ouvinte] of alvosDoArraste) {
+      elemento.addEventListener(nome, ouvinte as EventListener, true)
+    }
 
     // A saída pode chegar antes de o `abrir` responder: guarda até saber o id.
     const pendente: Array<[number, string]> = []
@@ -302,6 +464,9 @@ function Sessao({ ilha, agente, sessao, ativa, tema, onTitulo, onSaiu }: PropsSe
       callbacks.current.onTitulo(pasta.split(/[\\/]/).filter(Boolean).pop() ?? pasta)
       term.onData((dados) => window.api.terminal.escrever(id, dados))
       term.onResize(({ cols, rows }) => window.api.terminal.redimensionar(id, cols, rows))
+      // O painel pode ter mudado de tamanho enquanto o processo abria: confere uma vez,
+      // senão o Claude/Codex desenha para a largura antiga.
+      window.api.terminal.redimensionar(id, term.cols, term.rows)
     }).catch((erro: unknown) => {
       // Agente apagado ou motor que não abriu: o motivo fica escrito na aba.
       term.write(`\r\n${erro instanceof Error ? erro.message : String(erro)}\r\n`)
@@ -317,10 +482,12 @@ function Sessao({ ilha, agente, sessao, ativa, tema, onTitulo, onSaiu }: PropsSe
       if (agente) useStore.getState().marcarAgenteAberto(agente, false)
       observador.disconnect()
       elemento.removeEventListener('paste', aoColar, true)
-      elemento.removeEventListener('dragover', aoArrastarPorCima)
-      elemento.removeEventListener('drop', aoSoltar)
-      elemento.removeEventListener('dragenter', segurarArraste)
-      elemento.removeEventListener('dragleave', segurarArraste)
+      elemento.removeEventListener('contextmenu', aoBotaoDireito, true)
+      elemento.removeEventListener('wheel', aoRolar, true)
+      window.removeEventListener(EVENTO_FONTE, aoMudarFonte)
+      for (const [nome, ouvinte] of alvosDoArraste) {
+        elemento.removeEventListener(nome, ouvinte as EventListener, true)
+      }
       pararDeOuvir()
       pararDeOuvirSaida()
       if (idPty.current !== null) window.api.terminal.fechar(idPty.current)

@@ -21,6 +21,18 @@ Respondê-las define a ordem das fases.
 
 ## Feito
 
+### Terminal melhorado e Codex como motor (04/12/2026, na `develop`, ainda sem versão)
+
+- [x] Codex como terceiro motor dos agentes (`codex`): sessão numa aba, delegação por
+      `codex exec --json` (tarefa pelo stdin) e retomada pelo id da conversa
+- [x] Terminal: botão direito copia/cola, Ctrl+Shift+C/V e Shift+Insert, Shift+Enter
+      (nova linha no Claude/Codex), zoom da letra (Ctrl+roda, Ctrl+=/-/0, lembrado),
+      links clicáveis, WebGL, Unicode 11, 20 mil linhas de histórico, botão de aumentar
+      o painel, confirmação ao fechar aba de agente
+- [x] Arrastar para o terminal: arquivos e também texto solto; ilha arrastada da lista é ignorada
+- [ ] Testar no app instalado: tudo acima, e o Codex com `codex login` feito
+      (a leitura da saída do `codex exec --json` só foi coberta por testes com eventos de exemplo)
+
 ### Ilhas e nomes maiores (27/11/2026)
 
 - [x] Ilhas cerca de 25% maiores e nomes maiores (13,5 px na tela, eram 11)
