@@ -242,7 +242,10 @@ export interface OrganizadorApi {
       agente?: string | null,
       /** Com `agente`: retoma esta sessão do motor em vez de começar uma nova. */
       sessao?: string | null
-    ): Promise<{ id: number; pasta: string }>
+    ): Promise<{ id: number; pasta: string; retomada: string | null }>
+    telaCheia(ativa: boolean): void
+    memoria(): Promise<number>
+    consumiu(id: number, tamanho: number): void
     escrever(id: number, dados: string): void
     redimensionar(id: number, colunas: number, linhas: number): void
     fechar(id: number): void
@@ -258,6 +261,7 @@ export interface OrganizadorApi {
 
   /** Time de agentes: `.organizador/agentes/`. */
   agentes: {
+    delegar(raiz: string, nome: string, tarefa: string): Promise<string>
     carregar(): Promise<Time>
     /** Cria ou atualiza. Com `nomeAntigo` diferente do nome, renomeia. */
     salvar(agente: Agente, nomeAntigo: string | null): Promise<Resultado<Time>>
@@ -280,6 +284,9 @@ export const CANAIS = {
   terminalRedimensionar: 'terminal:redimensionar',
   terminalFechar: 'terminal:fechar',
   terminalColarArquivo: 'terminal:colar-arquivo',
+  terminalTelaCheia: 'terminal:tela-cheia',
+  terminalMemoria: 'terminal:memoria',
+  terminalConsumiu: 'terminal:consumiu',
   terminalDados: 'terminal:dados',
   terminalSaiu: 'terminal:saiu',
 
@@ -309,6 +316,7 @@ export const CANAIS = {
   abrirTerminalNoMapa: 'abrir:terminal-mapa',
   abrirCopiarCaminho: 'abrir:copiar-caminho',
 
+  agentesDelegar: 'agentes:delegar',
   agentesCarregar: 'agentes:carregar',
   agentesSalvar: 'agentes:salvar',
   agentesApagar: 'agentes:apagar',

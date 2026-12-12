@@ -116,6 +116,9 @@ const PT = {
 
   // Terminal embutido
   terminalAlternar: "Terminal (Ctrl+')",
+  terminalDelegar: 'Delegar',
+  terminalRascunho: 'Descreva a tarefa. A seleção do terminal pode ser editada antes do envio.',
+  terminalNovaConversa: 'Nova tarefa em segundo plano. O pedido e a resposta ficam no histórico do mapa.',
   terminalTitulo: 'Terminal',
   terminalNovaAba: 'Nova aba (na ilha selecionada)',
   terminalFecharAba: 'Fechar aba',
@@ -278,6 +281,9 @@ const EN: typeof PT = {
 
   terminalAlternar: "Terminal (Ctrl+')",
   terminalTitulo: 'Terminal',
+  terminalDelegar: 'Delegate',
+  terminalRascunho: 'Describe the task. Edit the selected terminal text before sending.',
+  terminalNovaConversa: 'New background task. The request and reply are saved in map history.',
   terminalNovaAba: 'New tab (in the selected island)',
   terminalFecharAba: 'Close tab',
   terminalEsconder: "Hide the terminal (Ctrl+')",

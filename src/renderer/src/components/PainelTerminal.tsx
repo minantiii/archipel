@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import { BuscaTerminal, Desempenho } from './FerramentasTerminal'
+import { moverAba } from '../lib/terminal'
+import { DelegarTerminal } from './DelegarTerminal'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
@@ -28,6 +31,9 @@ interface Aba {
   /** Sessão do motor a retomar (continuar uma conversa delegada). */
   sessao: string | null
   titulo: string
+  mapa: string | null
+  retomada?: string | null
+  novaSaida?: boolean
 }
 
 const FONTE = "'Cascadia Mono', 'Cascadia Code', Consolas, 'Courier New', monospace"
@@ -72,6 +78,24 @@ export default function PainelTerminal({
   const alternarTerminal = useStore((e) => e.alternarTerminal)
   const [abas, setAbas] = useState<Aba[]>([])
   const [ativa, setAtiva] = useState<number | null>(null)
+  const raiz = useStore((e) => e.raiz)
+  const terminais = useRef(new Map<number, Terminal>())
+  const listaAbas = useRef<HTMLDivElement>(null)
+  const pt = useStore((e) => e.idioma === 'pt')
+  const time = useStore((e) => e.time)
+  const [cheia, setCheia] = useState(false)
+  const [ia, setIa] = useState(false)
+  const [busca, setBusca] = useState(false)
+  const [metricas, setMetricas] = useState(false)
+  const painel = useRef<HTMLElement>(null)
+  const [dupla, setDupla] = useState<[number, number] | null>(null)
+  const [eixo, setEixo] = useState<'colunas' | 'linhas'>('colunas')
+  const anterior = useRef<number | null>(null)
+  const [fracao, setFracao] = useState(50)
+  const atual = terminais.current.get(ativa ?? -1)
+  const [salvas, setSalvas] = useState<{ agente: string; sessao: string }[]>([])
+  const chaveSalvas = 'archipel:sessoes:' + raiz
+  const [carregada, setCarregada] = useState('')
   const proximaChave = useRef(1)
   const ultimoPedido = useRef(0)
 
@@ -80,18 +104,93 @@ export default function PainelTerminal({
   const abasAtuais = useRef(abas)
   abasAtuais.current = abas
 
+  function atualizar(chave: number, mudanca: Partial<Aba>): void {
+    const novas = abasAtuais.current.map((a) => a.chave === chave ? { ...a, ...mudanca } : a)
+    abasAtuais.current = novas
+    setAbas(novas)
+  }
+
+  useEffect(() => {
+    if (!raiz || !time || carregada === chaveSalvas) return
+    setCarregada(chaveSalvas)
+    try {
+      const itens = JSON.parse(localStorage.getItem(chaveSalvas) ?? '[]')
+      setSalvas(itens.filter((s: { agente: string; sessao: string }) =>
+        time.agentes.some((a) => a.nome === s.agente) && /^[\w-]{1,100}$/.test(s.sessao)))
+    } catch { setSalvas([]) }
+  }, [chaveSalvas, time, raiz, carregada])
+
+  useEffect(() => {
+    if (!raiz || carregada !== chaveSalvas || !time) return
+    const sessoes = abas.flatMap((a) => a.mapa === raiz && a.agente && a.retomada
+      ? [{ agente: a.agente, sessao: a.retomada }] : [])
+    localStorage.setItem(chaveSalvas, JSON.stringify([...salvas, ...sessoes]))
+  }, [abas, salvas, chaveSalvas, raiz, time, carregada])
+
   const novaAba = (
     ilha: string | null,
     agente: string | null = null,
     sessao: string | null = null
-  ): void => {
+  ): number => {
     const chave = proximaChave.current++
     const titulo = agente ? `⛵ ${agente}${sessao ? ' ↺' : ''}` : (ilha ?? '…')
-    const lista = [...abasAtuais.current, { chave, ilha, agente, sessao, titulo }]
+    const lista = [...abasAtuais.current, { chave, ilha, agente, sessao, titulo, mapa: raiz, retomada: sessao }]
     abasAtuais.current = lista
     setAbas(lista)
     setAtiva(chave)
+    return chave
   }
+
+  function dividir(sentido: typeof eixo): void {
+    if (ativa === null) return
+    if (dupla && eixo === sentido) {
+      setDupla(null)
+    } else if (!dupla) {
+      const outra = abas.find((a) => a.chave !== ativa)?.chave ?? novaAba(useStore.getState().selecionado)
+      setDupla([ativa, outra])
+      setFracao(50)
+    }
+    setEixo(sentido)
+    if (sentido === 'linhas' && altura < 420 && !cheia)
+      onAltura(Math.min(alturaMaxima(), 480))
+  }
+
+  function telaCheia(): void {
+    setCheia((valor) => !valor)
+    atual?.focus()
+  }
+
+  useEffect(() => {
+    if (!visivel) setCheia(false)
+    if (!visivel || ativa === null) return
+    for (const a of abasAtuais.current) {
+      if (a.novaSaida && (a.chave === ativa || dupla?.includes(a.chave))) atualizar(a.chave, { novaSaida: false })
+    }
+    const antes = anterior.current
+    anterior.current = ativa
+    setDupla((par) => {
+      if (!par || par.includes(ativa)) return par
+      return antes === par[0] ? [ativa, par[1]] : [par[0], ativa]
+    })
+    setBusca(false)
+  }, [visivel, ativa, dupla])
+
+  useEffect(() => {
+    if (!cheia) return
+    window.api.terminal.telaCheia(true)
+    return () => window.api.terminal.telaCheia(false)
+  }, [cheia])
+
+  useEffect(() => {
+    const ouvir = (e: KeyboardEvent) => {
+      if (!visivel || e.key !== 'F11') return
+      e.preventDefault()
+      e.stopPropagation()
+      if (!e.repeat) setCheia((valor) => !valor)
+    }
+    window.addEventListener('keydown', ouvir, true)
+    return () => window.removeEventListener('keydown', ouvir, true)
+  }, [visivel])
 
   // Maximizar guarda a altura de antes para o segundo clique voltar a ela.
   const alturaAntes = useRef<number | null>(null)
@@ -117,7 +216,8 @@ export default function PainelTerminal({
     const resto = abasAtuais.current.filter((a) => a.chave !== chave)
     abasAtuais.current = resto
     setAbas(resto)
-    setAtiva((agora) => (agora === chave ? (resto[resto.length - 1]?.chave ?? null) : agora))
+    setDupla((par) => par?.includes(chave) ? null : par)
+    setAtiva((agora) => agora === chave ? (dupla?.find((id) => id !== chave) ?? resto.at(-1)?.chave ?? null) : agora)
     // Sem aba nenhuma, o painel não tem o que mostrar.
     if (resto.length === 0 && useStore.getState().terminalVisivel) alternarTerminal()
   }
@@ -135,6 +235,28 @@ export default function PainelTerminal({
     novaAba(useStore.getState().selecionado)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visivel])
+
+  useEffect(() => {
+    if (visivel) listaAbas.current?.querySelector('.ativa')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [ativa, visivel, recuoDireita])
+
+  function atalhos(e: React.KeyboardEvent): void {
+    if (!e.ctrlKey || e.altKey || e.metaKey) return
+    if ((e.target as HTMLElement).closest('.console-ia') && e.code === 'KeyF') return
+    if (e.code === 'KeyF' && !e.shiftKey) {
+      setBusca(true)
+      painel.current?.querySelector<HTMLInputElement>('.terminal-busca input')?.select()
+    } else if (e.key === 'Tab' && abas.length) {
+      const i = abas.findIndex((a) => a.chave === ativa)
+      setAtiva(abas[(i + (e.shiftKey ? -1 : 1) + abas.length) % abas.length].chave)
+    } else if (e.shiftKey && e.code === 'KeyT') {
+      novaAba(useStore.getState().selecionado)
+    } else if (e.shiftKey && e.code === 'KeyD' && raiz) {
+      e.currentTarget.querySelector<HTMLButtonElement>('.terminal-delegar')?.click()
+    } else return
+    e.preventDefault()
+    e.stopPropagation()
+  }
 
   /** Arrasta a borda de cima para mudar a altura. */
   const comecarRedimensionar = (evento: React.PointerEvent): void => {
@@ -158,7 +280,7 @@ export default function PainelTerminal({
 
   return (
     <section
-      className="painel-terminal"
+      ref={painel} className={cheia ? 'painel-terminal tela-cheia' : 'painel-terminal'} onKeyDownCapture={atalhos}
       style={{
         height: altura,
         marginRight: recuoDireita,
@@ -168,35 +290,79 @@ export default function PainelTerminal({
     >
       <div className="alca-terminal" onPointerDown={comecarRedimensionar} />
       <header className="terminal-abas">
-        {abas.map((aba) => (
-          <div
-            key={aba.chave}
-            className={aba.chave === ativa ? 'terminal-aba ativa' : 'terminal-aba'}
-            onClick={() => setAtiva(aba.chave)}
-            onAuxClick={(e) => e.button === 1 && pedirParaFechar(aba)}
-            title={aba.titulo}
-          >
-            <span>{aba.titulo}</span>
-            <button
-              className="terminal-fechar-aba"
-              onClick={(e) => {
-                e.stopPropagation()
-                pedirParaFechar(aba)
+        <div className="terminal-lista" ref={listaAbas}>
+          {abas.map((aba) => (
+            <div
+              key={aba.chave}
+              className={aba.chave === ativa ? 'terminal-aba ativa' : 'terminal-aba'}
+              draggable
+              onDragStart={(e) => {
+                e.dataTransfer.effectAllowed = 'move'
+                e.dataTransfer.setData('application/x-archipel-aba', String(aba.chave))
               }}
-              aria-label={t.terminalFecharAba}
+              onDragOver={(e) => {
+                if (e.dataTransfer.types.includes('application/x-archipel-aba')) e.preventDefault()
+              }}
+              onDrop={(e) => {
+                const origem = Number(e.dataTransfer.getData('application/x-archipel-aba'))
+                if (!origem) return
+                e.preventDefault()
+                e.stopPropagation()
+                const lista = abasAtuais.current
+                const nova = moverAba(lista, lista.findIndex((a) => a.chave === origem), lista.indexOf(aba))
+                abasAtuais.current = nova
+                setAbas(nova)
+                atual?.focus()
+              }}
+              onClick={() => {
+                setAtiva(aba.chave)
+                terminais.current.get(aba.chave)?.focus()
+              }}
+              onAuxClick={(e) => e.button === 1 && pedirParaFechar(aba)}
+              title={aba.titulo + ' · Ctrl+Tab'}
             >
-              ×
-            </button>
-          </div>
-        ))}
+              {aba.novaSaida && <i className="terminal-novidade" title={pt ? 'Nova saída' : 'New output'} />}
+              <span>{aba.titulo}</span>
+              <button
+                className="terminal-fechar-aba"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  pedirParaFechar(aba)
+                }}
+                aria-label={t.terminalFecharAba}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
         <button
           className="terminal-nova-aba"
           onClick={() => novaAba(useStore.getState().selecionado)}
-          title={t.terminalNovaAba}
+          title={t.terminalNovaAba + ' · Ctrl+Shift+T'}
           aria-label={t.terminalNovaAba}
         >
           +
         </button>
+        <div className="terminal-ferramentas">
+          {salvas.length > 0 && <button className="terminal-retomar"
+            title={pt ? 'Retomar agentes do mapa. O Codex pode pedir a conversa.' : 'Restore agents. Codex may ask which session.'}
+            onClick={() => {
+              for (const s of salvas) novaAba(null, s.agente, s.sessao)
+              setSalvas([])
+            }}>↺ {salvas.length}</button>}
+          <button title="Ctrl+F" aria-label={pt ? 'Buscar' : 'Find'} onClick={() => setBusca(!busca)}>⌕</button>
+          <button title={pt ? 'Lado a lado' : 'Side by side'} aria-pressed={!!dupla && eixo === 'colunas'} onClick={() => dividir('colunas')}>◫</button>
+          <button title={pt ? 'Um sobre o outro' : 'Stacked'} aria-pressed={!!dupla && eixo === 'linhas'} onClick={() => dividir('linhas')}>⬒</button>
+          <button className="terminal-fps" title={pt ? 'Desempenho' : 'Performance'} aria-pressed={metricas} onClick={() => setMetricas(!metricas)}>FPS</button>
+          <button title="F11" aria-label={pt ? 'Tela cheia' : 'Fullscreen'} onClick={telaCheia}>⛶</button>
+          {raiz && <button className="terminal-delegar" aria-pressed={ia} title={t.agentesAlternar + ' · Ctrl+Shift+D'}
+            onMouseDown={(e) => e.preventDefault()} onClick={() => {
+              if (!ia && altura < 380 && !cheia) onAltura(Math.min(alturaMaxima(), 480))
+              setIa(!ia)
+              if (ia) atual?.focus()
+            }}>✦ {pt ? 'IA' : 'AI'} {time?.conversas.filter((c) => c.status === 'trabalhando').length || ''}</button>}
+        </div>
         <button
           className="terminal-maximizar"
           onClick={alternarMaximizar}
@@ -209,44 +375,97 @@ export default function PainelTerminal({
           ⌄
         </button>
       </header>
-      <div className="terminal-corpo">
-        {abas.map((aba) => (
-          <Sessao
-            key={aba.chave}
-            ilha={aba.ilha}
-            agente={aba.agente}
-            sessao={aba.sessao}
-            ativa={visivel && aba.chave === ativa}
-            tema={tema}
-            onTitulo={(titulo) =>
-              !aba.agente &&
-              setAbas((atuais) => atuais.map((a) => (a.chave === aba.chave ? { ...a, titulo } : a)))
-            }
-            onSaiu={() => fecharAba(aba.chave)}
-          />
-        ))}
+      <div className="terminal-area">
+        <div className={'terminal-corpo ' + (dupla ? eixo : '')}
+          style={{ '--fracao': fracao + '%' } as React.CSSProperties}>
+          {abas.map((aba) => {
+            const pos = dupla ? dupla.indexOf(aba.chave) : aba.chave === ativa ? 0 : -1
+            const aparece = visivel && pos >= 0
+            return <div key={aba.chave} data-pos={pos} className={'terminal-quadro' + (aba.chave === ativa ? ' foco' : '')}
+              style={{ display: aparece ? undefined : 'none', order: pos * 2 }}
+              onPointerDownCapture={() => setAtiva(aba.chave)}>
+              <Sessao
+                registrar={(term) => {
+                  if (term) terminais.current.set(aba.chave, term)
+                  else terminais.current.delete(aba.chave)
+                }}
+                ilha={aba.ilha}
+                agente={aba.agente}
+                sessao={aba.sessao}
+                ativa={visivel && aba.chave === ativa}
+                visivel={aparece}
+                tema={tema}
+                onSaida={() => {
+                  if (!aparece && !aba.novaSaida) atualizar(aba.chave, { novaSaida: true })
+                }}
+                onTitulo={(titulo, retomada) => atualizar(aba.chave, {
+                  titulo: aba.agente ? aba.titulo : titulo,
+                  retomada
+                })}
+                onSaiu={() => fecharAba(aba.chave)}
+              />
+            </div>
+          })}
+          {dupla && <div className="terminal-divisor" style={{ order: 1 }} onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId)
+          }} onPointerMove={(e) => {
+            if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
+            const r = e.currentTarget.parentElement!.getBoundingClientRect()
+            const v = eixo === 'colunas' ? (e.clientX - r.left) / r.width : (e.clientY - r.top) / r.height
+            setFracao(Math.max(20, Math.min(80, v * 100)))
+          }} />}
+          {visivel && busca && atual && <BuscaTerminal key={ativa} term={atual}
+            fechar={() => { setBusca(false); atual.clearSelection(); atual.focus() }} />}
+        </div>
+        {raiz && <DelegarTerminal key={raiz} raiz={raiz} visivel={visivel && ia}
+          sairTelaCheia={() => setCheia(false)}
+          fechar={() => setIa(false)}
+          comparar={(a, b) => {
+            const chaves = [a, b].map((nome) =>
+              abas.find((aba) => aba.mapa === raiz && aba.agente === nome && !aba.sessao)?.chave
+              ?? novaAba(null, nome))
+            setEixo('colunas')
+            setFracao(50)
+            setDupla([chaves[0], chaves[1]])
+            setAtiva(chaves[0])
+            setIa(false)
+            terminais.current.get(chaves[0])?.focus()
+          }}
+          selecao={() => atual?.getSelection() ?? ''}
+          focar={() => atual?.focus()}
+          abrir={(nome) => {
+            setIa(false)
+            const existente = abas.find((a) => a.mapa === raiz && a.agente === nome && !a.sessao)
+            if (existente) { setAtiva(existente.chave); terminais.current.get(existente.chave)?.focus() }
+            else novaAba(null, nome)
+          }}
+        />}
       </div>
+      {visivel && metricas && atual && <Desempenho term={atual} />}
     </section>
   )
 }
 
 interface PropsSessao {
+  registrar: (term: Terminal | null) => void
   ilha: string | null
   agente: string | null
   sessao: string | null
   ativa: boolean
   tema: TemaId
-  onTitulo: (titulo: string) => void
+  visivel: boolean
+  onSaida: () => void
+  onTitulo: (titulo: string, retomada: string | null) => void
   onSaiu: () => void
 }
 
-function Sessao({ ilha, agente, sessao, ativa, tema, onTitulo, onSaiu }: PropsSessao): React.JSX.Element {
+function Sessao({ registrar, ilha, agente, sessao, ativa, visivel, tema, onSaida, onTitulo, onSaiu }: PropsSessao): React.JSX.Element {
   const caixa = useRef<HTMLDivElement | null>(null)
   const terminal = useRef<Terminal | null>(null)
   const ajuste = useRef<FitAddon | null>(null)
   const idPty = useRef<number | null>(null)
-  const callbacks = useRef({ onTitulo, onSaiu })
-  callbacks.current = { onTitulo, onSaiu }
+  const callbacks = useRef({ onTitulo, onSaiu, onSaida })
+  callbacks.current = { onTitulo, onSaiu, onSaida }
 
   useEffect(() => {
     const elemento = caixa.current
@@ -274,23 +493,19 @@ function Sessao({ ilha, agente, sessao, ativa, tema, onTitulo, onSaiu }: PropsSe
     // Links http(s) clicáveis (Ctrl+clique); a janela abre no navegador do sistema.
     term.loadAddon(new WebLinksAddon())
     term.open(elemento)
-    // WebGL redesenha rápido e sem piscar os painéis que o Claude/Codex atualizam
-    // o tempo todo. Se a placa de vídeo não der conta, cai no desenho padrão.
-    try {
-      const webgl = new WebglAddon()
-      webgl.onContextLoss(() => webgl.dispose())
-      term.loadAddon(webgl)
-    } catch {
-      // Sem WebGL: segue com o renderizador comum.
-    }
+    registrar(term)
     terminal.current = term
     ajuste.current = fit
     if (elemento.offsetWidth > 0) fit.fit()
 
-    // Escreve no processo; antes de ele abrir (`idPty` nulo) não há para onde.
+    let entrada = ''
+    let falhou = false
     const enviar = (dados: string): void => {
-      if (idPty.current !== null) window.api.terminal.escrever(idPty.current, dados)
+      if (encerrado || falhou) return
+      if (idPty.current === null) entrada += dados
+      else window.api.terminal.escrever(idPty.current, dados)
     }
+    term.onData(enviar)
 
     const copiarSelecao = (): boolean => {
       if (!term.hasSelection()) return false
@@ -441,10 +656,21 @@ function Sessao({ ilha, agente, sessao, ativa, tema, onTitulo, onSaiu }: PropsSe
     }
 
     // A saída pode chegar antes de o `abrir` responder: guarda até saber o id.
+    let lidos = 0
+    const escrever = (id: number, dados: string): void => {
+      callbacks.current.onSaida()
+      term.write(dados, () => {
+        lidos += dados.length
+        if (lidos >= 16384 && !encerrado) {
+          window.api.terminal.consumiu(id, lidos)
+          lidos = 0
+        }
+      })
+    }
     const pendente: Array<[number, string]> = []
     const pararDeOuvir = window.api.terminal.aoReceber((id, dados) => {
       if (idPty.current === null) pendente.push([id, dados])
-      else if (id === idPty.current) term.write(dados)
+      else if (id === idPty.current) escrever(id, dados)
     })
     const pararDeOuvirSaida = window.api.terminal.aoSair((id) => {
       if (id === idPty.current) callbacks.current.onSaiu()
@@ -453,21 +679,28 @@ function Sessao({ ilha, agente, sessao, ativa, tema, onTitulo, onSaiu }: PropsSe
     // A aba de agente conta como "em sessão" no barco enquanto existir.
     if (agente) useStore.getState().marcarAgenteAberto(agente, true)
 
-    void window.api.terminal.abrir(ilha, term.cols, term.rows, agente, sessao).then(({ id, pasta }) => {
+    void window.api.terminal.abrir(ilha, term.cols, term.rows, agente, sessao).then(({ id, pasta, retomada }) => {
       if (encerrado) {
         window.api.terminal.fechar(id)
         return
       }
       idPty.current = id
-      for (const [de, dados] of pendente) if (de === id) term.write(dados)
+      for (const [de, dados] of pendente) if (de === id) escrever(id, dados)
       pendente.length = 0
-      callbacks.current.onTitulo(pasta.split(/[\\/]/).filter(Boolean).pop() ?? pasta)
-      term.onData((dados) => window.api.terminal.escrever(id, dados))
+      callbacks.current.onTitulo(pasta.split(/[\\/]/).filter(Boolean).pop() ?? pasta, retomada)
+      if (entrada) enviar(entrada)
+      entrada = ''
       term.onResize(({ cols, rows }) => window.api.terminal.redimensionar(id, cols, rows))
       // O painel pode ter mudado de tamanho enquanto o processo abria: confere uma vez,
       // senão o Claude/Codex desenha para a largura antiga.
       window.api.terminal.redimensionar(id, term.cols, term.rows)
     }).catch((erro: unknown) => {
+      if (encerrado) return
+      falhou = true
+      entrada = ''
+      pendente.length = 0
+      pararDeOuvir()
+      pararDeOuvirSaida()
       // Agente apagado ou motor que não abriu: o motivo fica escrito na aba.
       term.write(`\r\n${erro instanceof Error ? erro.message : String(erro)}\r\n`)
     })
@@ -479,6 +712,7 @@ function Sessao({ ilha, agente, sessao, ativa, tema, onTitulo, onSaiu }: PropsSe
 
     return () => {
       encerrado = true
+      registrar(null)
       if (agente) useStore.getState().marcarAgenteAberto(agente, false)
       observador.disconnect()
       elemento.removeEventListener('paste', aoColar, true)
@@ -491,6 +725,7 @@ function Sessao({ ilha, agente, sessao, ativa, tema, onTitulo, onSaiu }: PropsSe
       pararDeOuvir()
       pararDeOuvirSaida()
       if (idPty.current !== null) window.api.terminal.fechar(idPty.current)
+      idPty.current = null
       term.dispose()
     }
     // A sessão nasce uma vez; trocar de ilha é abrir outra aba.
@@ -500,6 +735,26 @@ function Sessao({ ilha, agente, sessao, ativa, tema, onTitulo, onSaiu }: PropsSe
   useEffect(() => {
     if (terminal.current) terminal.current.options.theme = TERMINAIS[tema]
   }, [tema])
+
+  // A aba oculta continua interpretando a saída, mas libera o contexto de GPU.
+  useEffect(() => {
+    const term = terminal.current
+    if (!term || !visivel) return
+    let webgl: WebglAddon | null = null
+    const liberar = () => {
+      const atual = webgl
+      webgl = null
+      atual?.dispose()
+    }
+    try {
+      webgl = new WebglAddon()
+      webgl.onContextLoss(liberar)
+      term.loadAddon(webgl)
+    } catch {
+      webgl = null
+    }
+    return liberar
+  }, [visivel])
 
   // Ao aparecer, reajusta ao tamanho (escondida ela não tinha medida) e pega o foco.
   useEffect(() => {
@@ -512,6 +767,6 @@ function Sessao({ ilha, agente, sessao, ativa, tema, onTitulo, onSaiu }: PropsSe
   }, [ativa])
 
   return (
-    <div className="terminal-sessao" ref={caixa} style={{ display: ativa ? undefined : 'none' }} />
+    <div className="terminal-sessao" ref={caixa} style={{ display: visivel ? undefined : 'none' }} />
   )
 }

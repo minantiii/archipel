@@ -3,7 +3,7 @@
 Plano vivo: marque `[x]` quando um item ficar pronto e testado. Ideia nova entra
 em **Ideias soltas** até ganhar lugar numa fase.
 
-Última revisão: 27/11/2026 (fase 6.1 começada).
+Última revisão em 12/12/2026.
 
 ---
 
@@ -21,7 +21,18 @@ Respondê-las define a ordem das fases.
 
 ## Feito
 
-### Terminal melhorado e Codex como motor (04/12/2026, na `develop`, ainda sem versão)
+### Terminal e painel de IA (12/12/2026, versão 0.1.7)
+
+- [x] Divisão horizontal e vertical com ajuste de proporção, tela cheia e pesquisa no histórico.
+- [x] Reordenação das abas por arraste e atalhos para abrir e alternar.
+- [x] Painel de IA com seleção do terminal, rascunho, delegação e histórico por agente.
+- [x] Abrir duas abas de agentes de motores diferentes lado a lado.
+- [x] Controle de fluxo da saída e medidor de FPS, latência até o desenho e memória da interface.
+- [ ] Validar a retomada com conversas reais de Claude e Codex após reiniciar o aplicativo.
+- [x] Terminal usa o conpty.dll novo do `node-pty` (corrige letra que sobrava na caixa do Claude/Codex no Windows 10).
+- [ ] Medir fluidez em primeiro plano com vários agentes, incluindo atividade e uso de GPU das abas ocultas.
+
+### Terminal melhorado e Codex como motor (04/12/2026, versão 0.1.7)
 
 - [x] Codex como terceiro motor dos agentes (`codex`): sessão numa aba, delegação por
       `codex exec --json` (tarefa pelo stdin) e retomada pelo id da conversa

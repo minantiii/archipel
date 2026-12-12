@@ -94,6 +94,9 @@ const api: OrganizadorApi = {
       agente?: string | null,
       sessao?: string | null
     ) => ipcRenderer.invoke(CANAIS.terminalAbrir, ilha, colunas, linhas, agente ?? null, sessao ?? null),
+    telaCheia: (ativa) => ipcRenderer.send(CANAIS.terminalTelaCheia, ativa),
+    memoria: () => ipcRenderer.invoke(CANAIS.terminalMemoria),
+    consumiu: (id, tamanho) => ipcRenderer.send(CANAIS.terminalConsumiu, id, tamanho),
     escrever: (id: number, dados: string): void =>
       ipcRenderer.send(CANAIS.terminalEscrever, id, dados),
     redimensionar: (id: number, colunas: number, linhas: number): void =>
@@ -113,6 +116,7 @@ const api: OrganizadorApi = {
   },
 
   agentes: {
+    delegar: (raiz, nome, tarefa) => ipcRenderer.invoke(CANAIS.agentesDelegar, raiz, nome, tarefa),
     carregar: (): Promise<Time> => ipcRenderer.invoke(CANAIS.agentesCarregar),
     salvar: (agente: Agente, nomeAntigo: string | null): Promise<Resultado<Time>> =>
       ipcRenderer.invoke(CANAIS.agentesSalvar, agente, nomeAntigo),

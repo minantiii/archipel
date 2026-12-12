@@ -262,7 +262,7 @@ export default function PainelAgentes({ mapa, onFechar }: Props): React.JSX.Elem
   )
 }
 
-function ItemConversa({
+export function ItemConversa({
   conversa,
   aberta,
   onAlternar

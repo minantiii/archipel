@@ -1,10 +1,11 @@
-import { app, clipboard, ipcMain, type WebContents } from 'electron'
+import { randomUUID } from 'node:crypto'
+import { fluxoTerminal } from './fluxoTerminal'
+import { app, BrowserWindow, clipboard, ipcMain, type WebContents } from 'electron'
 import { promises as fs } from 'node:fs'
 import { basename, delimiter, extname, join } from 'node:path'
 import { spawn, type IPty } from 'node-pty'
 import { CANAIS } from '@shared/types'
 import { obterRaiz } from './vault/config'
-import { existeNoPath } from './vault/actions'
 import { ambienteDoArchipel, sessaoDoAgente } from './agentes/ipc'
 
 /**
@@ -17,6 +18,7 @@ import { ambienteDoArchipel, sessaoDoAgente } from './agentes/ipc'
 
 interface Sessao {
   pty: IPty
+  fluxo: ReturnType<typeof fluxoTerminal>
   dono: WebContents
 }
 
@@ -26,7 +28,7 @@ let proximoId = 1
 /** PowerShell 7 quando instalado; senão o Windows PowerShell que vem com o sistema. */
 async function shellPadrao(): Promise<string> {
   if (process.platform !== 'win32') return process.env.SHELL ?? '/bin/bash'
-  return (await existeNoPath('pwsh.exe')) ? 'pwsh.exe' : 'powershell.exe'
+  return (await acharNoPath('pwsh')) ?? (await acharNoPath('powershell')) ?? 'powershell.exe'
 }
 
 /**
@@ -84,10 +86,20 @@ async function programaDaAba(
   ilha: string | null,
   agente: string | null,
   sessao: string | null
-): Promise<{ arquivo: string; args: string[]; cwd: string }> {
+): Promise<{ arquivo: string; args: string[]; cwd: string; retomada?: string }> {
   if (!agente) return { arquivo: await shellPadrao(), args: [], cwd: await pastaInicial(ilha) }
 
-  const { comando, pasta } = await sessaoDoAgente(agente, sessao)
+  const escolher = sessao === 'archipel-picker'
+  const { comando, pasta } = await sessaoDoAgente(agente, escolher ? null : sessao)
+  let retomada = sessao ?? undefined
+  if (comando.programa === 'claude' && !sessao) {
+    retomada = randomUUID()
+    comando.args.unshift('--session-id', retomada)
+  } else if (comando.programa === 'codex' && (escolher || !sessao)) {
+    // A CLI interativa não devolve o ID. Nunca adivinhe a conversa da pasta.
+    retomada = 'archipel-picker'
+    if (escolher) comando.args = ['resume']
+  } else if (escolher) throw new Error('O motor deste agente mudou.')
   const caminho = await acharNoPath(comando.programa)
   if (!caminho) {
     // Sem o motor instalado, a aba abre um shell explicando, em vez de sumir.
@@ -100,9 +112,9 @@ async function programaDaAba(
   }
   // `.cmd` não roda direto pelo ConPTY: passa pelo `cmd.exe`.
   if (['.cmd', '.bat'].includes(extname(caminho).toLowerCase())) {
-    return { arquivo: 'cmd.exe', args: ['/d', '/c', caminho, ...comando.args], cwd: pasta }
+    return { arquivo: 'cmd.exe', args: ['/d', '/c', caminho, ...comando.args], cwd: pasta, retomada }
   }
-  return { arquivo: caminho, args: comando.args, cwd: pasta }
+  return { arquivo: caminho, args: comando.args, cwd: pasta, retomada }
 }
 
 /**
@@ -145,6 +157,14 @@ export function fecharTerminais(): void {
 }
 
 export function registrarTerminal(): void {
+  ipcMain.on(CANAIS.terminalTelaCheia, (evento, ativa: boolean) => {
+    const janela = BrowserWindow.fromWebContents(evento.sender)
+    if (janela && typeof ativa === 'boolean') janela.setFullScreen(ativa)
+  })
+  ipcMain.handle(CANAIS.terminalMemoria, (evento) => {
+    const pid = evento.sender.getOSProcessId()
+    return app.getAppMetrics().find((m) => m.pid === pid)?.memory.workingSetSize ?? 0
+  })
   ipcMain.handle(
     CANAIS.terminalAbrir,
     async (
@@ -158,7 +178,7 @@ export function registrarTerminal(): void {
       const nomeAgente = typeof agente === 'string' && agente ? agente : null
       // Id de sessão vai como argumento do motor: só letras, números e traços.
       const idSessao = typeof sessao === 'string' && /^[\w-]{1,100}$/.test(sessao) ? sessao : null
-      const { arquivo, args, cwd } = await programaDaAba(
+      const { arquivo, args, cwd, retomada } = await programaDaAba(
         typeof ilha === 'string' ? ilha : null,
         nomeAgente,
         idSessao
@@ -166,7 +186,7 @@ export function registrarTerminal(): void {
       const cols = typeof colunas === 'number' && colunas > 0 ? Math.floor(colunas) : 80
       const rows = typeof linhas === 'number' && linhas > 0 ? Math.floor(linhas) : 24
 
-      const pty = spawn(arquivo, args, {
+      const opcoes = {
         name: 'xterm-256color',
         cols,
         rows,
@@ -178,25 +198,42 @@ export function registrarTerminal(): void {
           ...(await ambienteDoArchipel(nomeAgente))
         } as Record<string, string>,
         useConpty: true
-      })
+      }
+      // O ConPTY que vem no Windows 10 às vezes não apaga uma célula no redesenho
+      // (sobra uma letra digitada na caixa do Claude/Codex). O `node-pty` traz o
+      // conpty.dll novo (o mesmo do Windows Terminal); se ele não carregar, usa o do sistema.
+      let pty: IPty
+      try {
+        pty = spawn(arquivo, args, { ...opcoes, useConptyDll: process.platform === 'win32' })
+      } catch {
+        pty = spawn(arquivo, args, opcoes)
+      }
 
       const id = proximoId++
       const dono = evento.sender
-      sessoes.set(id, { pty, dono })
-
-      pty.onData((dados) => {
+      const fluxo = fluxoTerminal(pty, (dados) => {
         if (!dono.isDestroyed()) dono.send(CANAIS.terminalDados, id, dados)
       })
+      sessoes.set(id, { pty, dono, fluxo })
+      const aoDestruir = (): void => fechar(id)
+      pty.onData(fluxo.receber)
       pty.onExit(({ exitCode }) => {
+        dono.removeListener('destroyed', aoDestruir)
+        fluxo.finalizar()
         sessoes.delete(id)
         if (!dono.isDestroyed()) dono.send(CANAIS.terminalSaiu, id, exitCode)
       })
       // Recarregar ou fechar a janela leva junto os shells dela.
-      dono.once('destroyed', () => fechar(id))
+      dono.once('destroyed', aoDestruir)
 
-      return { id, pasta: cwd }
+      return { id, pasta: cwd, retomada: retomada ?? null }
     }
   )
+
+  ipcMain.on(CANAIS.terminalConsumiu, (evento, id: number, tamanho: number) => {
+    const sessao = sessoes.get(id)
+    if (sessao?.dono === evento.sender) sessao.fluxo.consumiu(tamanho)
+  })
 
   ipcMain.on(CANAIS.terminalEscrever, (_evento, id: unknown, dados: unknown) => {
     if (typeof id !== 'number' || typeof dados !== 'string') return

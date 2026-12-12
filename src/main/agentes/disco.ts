@@ -1,4 +1,5 @@
 import { promises as fs } from 'node:fs'
+import { setTimeout as esperar } from 'node:timers/promises'
 import { join } from 'node:path'
 import matter from 'gray-matter'
 import type { Agente, Conversa, Time } from '@shared/types'
@@ -170,7 +171,19 @@ export async function apagarAgente(raiz: string, nome: string): Promise<void> {
 
 export async function gravarConversa(raiz: string, conversa: Conversa): Promise<void> {
   await fs.mkdir(caminhoConversas(raiz), { recursive: true })
-  await escreverAtomico(join(caminhoConversas(raiz), `${conversa.id}.md`), serializarConversa(conversa))
+  const caminho = join(caminhoConversas(raiz), conversa.id + '.md')
+  const texto = serializarConversa(conversa)
+  // No Windows a leitura do estado inicial pode bloquear a gravação do resultado.
+  for (let tentativa = 0; ; tentativa++) {
+    try {
+      await escreverAtomico(caminho, texto)
+      return
+    } catch (erro) {
+      const codigo = (erro as NodeJS.ErrnoException).code
+      if (tentativa >= 4 || (codigo !== 'EPERM' && codigo !== 'EBUSY')) throw erro
+      await esperar(25 * 2 ** tentativa)
+    }
+  }
 }
 
 /**

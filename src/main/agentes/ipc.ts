@@ -1,6 +1,6 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { watch, type FSWatcher } from 'chokidar'
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { promises as fs } from 'node:fs'
 import { basename, join } from 'node:path'
 import { promisify } from 'node:util'
@@ -203,6 +203,38 @@ function agenteDoRenderer(valor: unknown): Agente {
 }
 
 export function registrarAgentes(): void {
+  ipcMain.handle(CANAIS.agentesDelegar, async (_evento, mapa, nome, tarefa) => {
+    const raiz = await raizObrigatoria()
+    if (mapa !== raiz || typeof tarefa !== 'string' || !tarefa.trim() || tarefa.length > 64000)
+      throw new Error('Mapa ou tarefa inválida.')
+    const agentes = await listarAgentes(raiz)
+    if (!agentes.some((a) => a.nome === nome)) throw new Error('Agente não encontrado.')
+    const atalho = await caminhoDoAtalho()
+    // Texto livre só pelo stdin. Cada pedido manual inicia uma conversa independente.
+    return new Promise<string>((resolve, reject) => {
+      const filho = spawn(process.execPath, [scriptDelegar(), '--para', nome, '--nova'], {
+        cwd: raiz,
+        windowsHide: true,
+        stdio: ['pipe', 'ignore', 'pipe', 'ipc'],
+        env: {
+          ...process.env,
+          ELECTRON_RUN_AS_NODE: '1',
+          ARCHIPEL_MAPA: raiz,
+          ARCHIPEL_DELEGAR: atalho,
+          ARCHIPEL_AGENTE: 'voce',
+          ARCHIPEL_PROFUNDIDADE: '0'
+        }
+      })
+      let erro = ''
+      filho.stderr?.on('data', (dados) => { erro += dados.toString() })
+      filho.once('error', reject)
+      filho.once('message', (msg: { iniciada: string }) => resolve(msg.iniciada))
+      filho.once('close', () => reject(new Error(erro.trim() || 'Não foi possível iniciar a tarefa.')))
+      filho.stdin?.on('error', reject)
+      filho.stdin?.end(tarefa)
+    })
+  })
+
   ipcMain.handle(CANAIS.agentesCarregar, async (): Promise<Time> => {
     const raiz = await obterRaiz()
     if (!raiz) return { agentes: [], conversas: [] }

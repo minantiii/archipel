@@ -95,6 +95,11 @@ async function principal(): Promise<void> {
     resposta: ''
   }
   await gravarConversa(raiz, conversa)
+  // O painel só limpa o rascunho depois de a tarefa existir no histórico.
+  if (process.send) {
+    process.send({ iniciada: conversa.id })
+    process.disconnect()
+  }
 
   const filho = spawn(comando.programa, comando.args, {
     cwd: pasta,
@@ -115,7 +120,11 @@ async function principal(): Promise<void> {
   let stderr = ''
   filho.stdout?.setEncoding('utf8').on('data', (d: string) => (stdout += d))
   filho.stderr?.setEncoding('utf8').on('data', (d: string) => (stderr += d))
-  if (comando.entrada !== null) filho.stdin?.end(comando.entrada, 'utf8')
+  if (comando.entrada !== null) {
+    // O motor pode sair antes de ler (ex.: executável ausente ou login expirado).
+    filho.stdin?.on('error', (erro) => { stderr += '\n' + erro.message })
+    filho.stdin?.end(comando.entrada, 'utf8')
+  }
 
   const encerrar = async (resposta: string, ok: boolean, novaSessao: string | null): Promise<void> => {
     conversa.status = ok ? 'terminou' : 'falhou'

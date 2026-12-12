@@ -1726,6 +1726,117 @@ body.redimensionando-terminal {
   overflow-x: auto;
 }
 
+.terminal-lista {
+  display: flex;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.terminal-lista .terminal-aba { flex-shrink: 0; }
+.terminal-area {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  container-type: inline-size;
+  position: relative;
+}
+.terminal-area .terminal-corpo { display: flex; min-width: 0; }
+.terminal-corpo.linhas { flex-direction: column; }
+.terminal-quadro { flex: 1; min-width: 0; min-height: 0; position: relative; }
+.terminal-corpo:is(.colunas, .linhas) .terminal-quadro[data-pos="0"] { flex: 0 0 var(--fracao); }
+.terminal-corpo:is(.colunas, .linhas) .terminal-quadro.foco::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  inset: 0;
+  border: 1px solid var(--destaque-suave);
+  z-index: 5;
+}
+.terminal-divisor { flex: 0 0 5px; background: var(--borda); cursor: col-resize; touch-action: none; }
+.linhas .terminal-divisor { cursor: row-resize; }
+.terminal-divisor:hover, .terminal-divisor:active { background: var(--destaque-suave); }
+.painel-terminal.tela-cheia {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  margin: 0 !important;
+  height: 100vh !important;
+  width: 100vw;
+  animation: none;
+}
+.painel-terminal.tela-cheia :is(.alca-terminal,.terminal-maximizar) { display: none; }
+.terminal-novidade { background: var(--destaque-suave); width: 7px; height: 7px; border-radius: 50%; }
+.terminal-ferramentas { margin-left: auto; display: flex; flex: none; align-items: center; }
+.terminal-ferramentas + .terminal-maximizar { margin-left: 0; }
+.terminal-ferramentas button { height: 24px; white-space: nowrap; }
+.terminal-ferramentas .terminal-fps { font-size: 11px; }
+.terminal-ferramentas button[aria-pressed=true], .terminal-ferramentas .terminal-delegar,
+.terminal-ferramentas .terminal-retomar { color: var(--destaque-suave); background: var(--fundo-elevado); }
+.terminal-lista { min-width: 70px; }
+.terminal-metricas {
+  font: 11px/20px Consolas, monospace;
+  color: var(--texto-suave);
+  padding: 0 12px;
+  text-align: right;
+  border-top: 1px solid var(--borda);
+}
+.terminal-busca {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+  top: 5px;
+  right: 12px;
+  max-width: 96%;
+  z-index: 8;
+  background: var(--fundo-flutuante);
+  border: 1px solid var(--borda-forte);
+  border-radius: var(--raio-p);
+  box-shadow: var(--sombra-flutuante);
+}
+.terminal-busca input { width: 185px; min-width: 0; }
+.terminal-busca button, .console-ia button { font-size: 12px; padding: 5px 8px; }
+.console-ia {
+  flex: 0 0 clamp(330px, 36%, 560px);
+  display: flex;
+  flex-direction: column;
+  padding: 10px;
+  gap: 8px;
+  border-left: 1px solid var(--borda-forte);
+  background: var(--fundo-painel);
+  overflow: auto;
+  font-size: 13px;
+}
+@container (max-width: 630px) {
+  .console-ia { position: absolute; inset: 0; z-index: 10; }
+}
+.console-ia header, .console-par, .console-ia footer { display: flex; gap: 6px; align-items: center; }
+.console-ia header button { white-space: nowrap; }
+.console-ia select { min-width: 0; flex: 1; }
+.console-ia small { color: var(--texto-suave); }
+.console-ia .lista-conversas {
+  flex: 1 0 64px;
+  overflow: auto;
+  color: var(--texto-suave);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.console-ia .conversa { flex: none; color: var(--texto); }
+.console-ia pre { font-size: 13px; user-select: text; max-height: none; }
+.console-ia select, .console-ia textarea, .console-ia input, .terminal-busca input {
+  background: var(--fundo);
+  color: var(--texto);
+  border: 1px solid var(--borda-forte);
+  border-radius: 7px;
+  padding: 6px;
+  font: inherit;
+}
+.console-ia textarea { resize: vertical; min-height: 48px; max-height: 50%; line-height: 1.5; user-select: text; }
+.console-ia textarea:focus { border-color: var(--destaque-suave); }
+.console-ia .enviar-ia { margin-left: auto; color: var(--fundo); background: var(--destaque-suave); }
+
 .terminal-aba {
   display: flex;
   align-items: center;
