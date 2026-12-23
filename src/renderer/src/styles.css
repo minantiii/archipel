@@ -1102,6 +1102,12 @@ body.redimensionando {
   animation: descer var(--medio) var(--mola) both;
 }
 
+.faixa-acoes {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 8px;
+}
+
 .faixa-aviso button {
   flex: 0 0 auto;
   padding: 3px 10px;

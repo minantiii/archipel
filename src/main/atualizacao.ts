@@ -1,4 +1,4 @@
-import { app, BrowserWindow } from 'electron'
+import { app, BrowserWindow, ipcMain } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { CANAIS } from '@shared/types'
 
@@ -7,7 +7,7 @@ import { CANAIS } from '@shared/types'
  *
  * A postura aqui é a mesma do resto do app: **nada acontece com a janela do
  * usuário sem ele saber.** A versão nova é baixada em segundo plano e fica
- * esperando; a troca só acontece quando ele fecha o app por conta própria.
+ * esperando; a troca só acontece quando ele fecha o app, ou clica em "Atualizar agora".
  *
  * Nada de reiniciar sozinho no meio do uso. Este app move pastas de verdade — um
  * reinício surpresa durante uma movimentação seria a pior hora possível.
@@ -29,7 +29,14 @@ export function cuidarDeAtualizacoes(): void {
   autoUpdater.autoDownload = true
   autoUpdater.autoInstallOnAppQuit = true
 
+  let baixada = false
+  ipcMain.on(CANAIS.atualizacaoInstalar, () => {
+    // Em silêncio e reabrindo no fim: a pessoa pediu, e vê o app voltar atualizado.
+    if (baixada) autoUpdater.quitAndInstall(true, true)
+  })
+
   autoUpdater.on('update-downloaded', (info) => {
+    baixada = true
     for (const janela of BrowserWindow.getAllWindows()) {
       janela.webContents.send(CANAIS.atualizacaoPronta, info.version)
     }

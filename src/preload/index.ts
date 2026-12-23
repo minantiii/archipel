@@ -46,6 +46,7 @@ const api: OrganizadorApi = {
   },
 
   atualizacao: {
+    instalar: (): void => ipcRenderer.send(CANAIS.atualizacaoInstalar),
     aoFicarPronta: (callback: (versao: string) => void): (() => void) => {
       const ouvinte = (_evento: unknown, versao: string): void => callback(versao)
       ipcRenderer.on(CANAIS.atualizacaoPronta, ouvinte)

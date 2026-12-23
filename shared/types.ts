@@ -190,6 +190,8 @@ export interface OrganizadorApi {
      * Devolve o unsubscribe.
      */
     aoFicarPronta(callback: (versao: string) => void): () => void
+    /** Fecha, instala a versão baixada e reabre o app. */
+    instalar(): void
   }
 
   pasta: {
@@ -347,6 +349,7 @@ export const CANAIS = {
   mapaMudou: 'mapa:mudou',
 
   atualizacaoPronta: 'atualizacao:pronta',
+  atualizacaoInstalar: 'atualizacao:instalar',
 
   pastaSalvarMeta: 'pasta:salvar-meta',
   pastaReordenar: 'pasta:reordenar',

@@ -21,7 +21,12 @@ Respondê-las define a ordem das fases.
 
 ## Feito
 
-### Terminais divididos e em outra janela (23/12/2026)
+### Atualização sem fechar o app na cara (23/12/2026, versão 0.1.8)
+
+- [x] App reaberto durante a instalação silenciosa era encerrado e não voltava: agora volta sozinho (`build/instalador.nsh`)
+- [x] Botão "Atualizar agora" no aviso: fecha, instala e reabre
+
+### Terminais divididos e em outra janela (23/12/2026, versão 0.1.8)
 
 - [x] Arrastar a aba para bordas e cantos divide a tela, até quatro terminais, com barra de divisões prontas
   - Código: `lib/divisao.ts` (a grade 2x2) e `components/EncaixeTerminal.tsx` (prévia e barra)

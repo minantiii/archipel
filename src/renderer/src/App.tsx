@@ -236,15 +236,12 @@ export default function App(): React.JSX.Element {
    * Fora do `raiz` de propósito: a atualização vale mesmo para quem ainda está na
    * tela de boas-vindas, sem mapa escolhido.
    *
-   * Reusa a faixa de aviso em vez de inventar uma notificação: é o mesmo tom de
-   * "algo que você precisa saber, sem urgência", e ela já sabe se fechar sozinha.
+   * Mesma faixa dos avisos, mas com estado próprio: outro aviso não pode apagá-la,
+   * porque é nela que mora o botão de atualizar.
    */
+  const [versaoPronta, setVersaoPronta] = useState<string | null>(null)
   useEffect(() => {
-    return window.api.atualizacao.aoFicarPronta((versao) => {
-      useStore.setState({
-        aviso: useStore.getState().t.atualizacaoPronta(versao)
-      })
-    })
+    return window.api.atualizacao.aoFicarPronta(setVersaoPronta)
   }, [])
 
   /*
@@ -555,6 +552,16 @@ export default function App(): React.JSX.Element {
         <div className="faixa-aviso">
           {aviso}
           <button onClick={() => useStore.setState({ aviso: null })}>{t.entendi}</button>
+        </div>
+      )}
+
+      {versaoPronta && (
+        <div className="faixa-aviso">
+          <span>{t.atualizacaoPronta(versaoPronta)}</span>
+          <span className="faixa-acoes">
+            <button onClick={() => window.api.atualizacao.instalar()}>{t.atualizarAgora}</button>
+            <button onClick={() => setVersaoPronta(null)}>{t.atualizarDepois}</button>
+          </span>
         </div>
       )}
 

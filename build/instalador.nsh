@@ -50,4 +50,47 @@
     Pop $1
     Pop $0
   ${endIf}
+
+  ; O app que este instalador encerrou volta sozinho (ver `customCheckAppRunning`).
+  ; Com `--force-run`, quem reabre é o próprio electron-builder.
+  ${if} ${FileExists} "${MARCA_REABRIR}"
+    Delete "${MARCA_REABRIR}"
+    ${if} ${Silent}
+    ${andIfNot} ${isForceRun}
+      Push $0
+      ${StdUtils.ExecShellAsUser} $0 "$launchLink" "open" "--updated"
+      Pop $0
+    ${endif}
+  ${endif}
+!macroend
+
+; Fechar o app com uma atualização baixada roda este instalador em silêncio, por uns
+; vinte segundos. Quem reabre o app nesse meio-tempo tem ele encerrado pelo
+; electron-builder, sem explicação: parece que o app abre e fecha sozinho.
+;
+; Aqui o instalador anota que encontrou o app aberto, para reabri-lo no fim. A
+; anotação é um arquivo, e não uma variável, porque o desinstalador da versão
+; anterior, que roda no meio da troca, é outro processo e também encerra o app.
+!define MARCA_REABRIR "$TEMP\${APP_PACKAGE_NAME}-reabrir"
+
+; Quem define `customCheckAppRunning` assume estas duas linhas do modelo original.
+!include "getProcessInfo.nsh"
+Var pid
+
+!macro customCheckAppRunning
+  !insertmacro IS_POWERSHELL_AVAILABLE
+  !ifndef BUILD_UNINSTALLER
+    ; Sobra de uma instalação interrompida não pode abrir o app agora.
+    Delete "${MARCA_REABRIR}"
+  !endif
+  ${if} ${isUpdated}
+    ; Tempo para o app que pediu a atualização terminar de sair: esse não conta.
+    Sleep 1500
+    !insertmacro FIND_PROCESS "${APP_EXECUTABLE_FILENAME}" $R0
+    ${if} $R0 == 0
+      FileOpen $R1 "${MARCA_REABRIR}" w
+      FileClose $R1
+    ${endif}
+  ${endif}
+  !insertmacro _CHECK_APP_RUNNING
 !macroend

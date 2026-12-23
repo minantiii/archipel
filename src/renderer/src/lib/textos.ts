@@ -111,7 +111,9 @@ const PT = {
   desfazerMovimentacao: (nome: string) => `Última movimentação: ${nome}`,
   modoConexaoAtivo: 'Modo conexão: clique de uma ilha até outra para criar a ponte.',
   atualizacaoPronta: (versao: string) =>
-    `Archipel ${versao} foi baixado e será instalado quando você fechar o app.`,
+    `Archipel ${versao} está pronto. Atualizar fecha e reabre o app, encerrando os terminais abertos. Se deixar para depois, ele instala quando você fechar.`,
+  atualizarAgora: 'Atualizar agora',
+  atualizarDepois: 'Depois',
   carregando: 'Carregando…',
 
   // Terminal embutido
@@ -273,7 +275,9 @@ const EN: typeof PT = {
   desfazerMovimentacao: (nome: string) => `Last move: ${nome}`,
   modoConexaoAtivo: 'Bridge mode: click from one island to another to build the bridge.',
   atualizacaoPronta: (versao: string) =>
-    `Archipel ${versao} has been downloaded and will install when you close the app.`,
+    `Archipel ${versao} is ready. Updating closes and reopens the app, ending any open terminals. If you wait, it installs when you close the app.`,
+  atualizarAgora: 'Update now',
+  atualizarDepois: 'Later',
   carregando: 'Loading…',
 
   terminalAlternar: "Terminal (Ctrl+')",
