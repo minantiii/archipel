@@ -19,6 +19,7 @@ import PainelTerminal, {
 } from './components/PainelTerminal'
 import Sidebar from './components/Sidebar'
 import { useStore } from './state/store'
+import type { AgenteFora } from '@shared/types'
 
 /** O menu de contexto atende dois alvos: uma ilha, ou o vazio do palco. */
 interface EstadoMenu {
@@ -186,15 +187,19 @@ export default function App(): React.JSX.Element {
     if (selecionado && useStore.getState().painelAgentes) useStore.setState({ painelAgentes: false })
   }, [selecionado])
 
+  // Agente numa janela separada continua em sessão: o barco dele não pode parecer parado.
+  const [fora, setFora] = useState<AgenteFora[]>([])
+  useEffect(() => window.api.terminal.aoMudarFora(setFora), [])
+
   const barcos = useMemo(
     () =>
       barcosDoTime(
         time,
-        new Set(agentesAbertos),
+        new Set([...agentesAbertos, ...fora.map((f) => f.agente)]),
         new Set(mapa?.ilhas.filter((i) => !i.ausente).map((i) => i.id) ?? []),
         relogio
       ),
-    [time, agentesAbertos, mapa, relogio]
+    [time, agentesAbertos, fora, mapa, relogio]
   )
   const rotas = useMemo(() => rotasDoTime(time), [time])
 
@@ -626,6 +631,7 @@ export default function App(): React.JSX.Element {
             visivel={terminalVisivel}
             altura={alturaTerminal}
             onAltura={setAlturaTerminal}
+            fora={fora}
             recuoDireita={ilhaSelecionada || painelAgentes ? 320 : 0}
           />
         </div>

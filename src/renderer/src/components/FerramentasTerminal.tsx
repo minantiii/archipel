@@ -52,38 +52,3 @@ export function BuscaTerminal({ term, fechar }: { term: Terminal; fechar: () => 
     <button title="Esc" onClick={fechar}>×</button>
   </div>
 }
-
-export function Desempenho({ term }: { term: Terminal }) {
-  const pt = useStore((e) => e.idioma === 'pt')
-  const [valores, setValores] = useState('…')
-  useEffect(() => {
-    let frames = 0
-    let inicio = performance.now()
-    let digitou = 0
-    let latencia = '—'
-    let memoria = '—'
-    let quadro = 0
-    const tecla = term.onKey(() => { digitou = performance.now() })
-    const render = term.onRender(() => {
-      if (!digitou) return
-      latencia = (performance.now() - digitou).toFixed(1)
-      digitou = 0
-    })
-    const medir = (agora: number) => {
-      frames++
-      if (agora - inicio >= 1000) {
-        const fps = Math.round(frames * 1000 / (agora - inicio))
-        void window.api.terminal.memoria().then((kb) => { memoria = kb ? (kb / 1024).toFixed(0) : '—' })
-        setValores(fps + ' FPS   ·   ' + latencia + ' ms   ·   ' + memoria + ' MiB')
-        inicio = agora
-        frames = 0
-      }
-      quadro = requestAnimationFrame(medir)
-    }
-    quadro = requestAnimationFrame(medir)
-    return () => { cancelAnimationFrame(quadro); tecla.dispose(); render.dispose() }
-  }, [term])
-  return <output className="terminal-metricas" title={pt
-    ? 'Quadros da janela · última tecla até o próximo desenho · memória do processo da interface'
-    : 'Window frames · last key to next render · renderer working set'}>{valores}</output>
-}

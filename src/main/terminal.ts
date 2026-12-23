@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { fluxoTerminal } from './fluxoTerminal'
-import { app, BrowserWindow, clipboard, ipcMain, type WebContents } from 'electron'
+import { app, BrowserWindow, clipboard, ipcMain, webContents, type WebContents } from 'electron'
 import { promises as fs } from 'node:fs'
 import { basename, delimiter, extname, join } from 'node:path'
 import { spawn, type IPty } from 'node-pty'
-import { CANAIS } from '@shared/types'
+import { CANAIS, type AgenteFora, type ChegadaTerminal, type PacoteTerminal } from '@shared/types'
 import { obterRaiz } from './vault/config'
 import { ambienteDoArchipel, sessaoDoAgente } from './agentes/ipc'
+import { criarJanelaTerminal, janelaPrincipal } from './janelas'
 
 /**
  * O terminal embutido do Archipel: um shell de verdade (via `node-pty`), que o
@@ -20,10 +21,20 @@ interface Sessao {
   pty: IPty
   fluxo: ReturnType<typeof fluxoTerminal>
   dono: WebContents
+  /** Saída guardada enquanto a aba muda de janela. `null` = entrega direto ao dono. */
+  transito: string | null
+  /** A aba desenhada, à espera de a janela nova assumir. */
+  pacote: PacoteTerminal | null
+  /** A janela nova já soube que a aba chegou. */
+  anunciada: boolean
+  agente: string | null
+  retomada: string | null
+  mapa: string | null
 }
 
 const sessoes = new Map<number, Sessao>()
 let proximoId = 1
+let saindo = false
 
 /** PowerShell 7 quando instalado; senão o Windows PowerShell que vem com o sistema. */
 async function shellPadrao(): Promise<string> {
@@ -149,6 +160,76 @@ function fechar(id: number): void {
   } catch {
     // O processo já tinha saído.
   }
+  avisarFora()
+}
+
+/** A saída do shell vai para o dono do momento, ou espera, se a aba está mudando de janela. */
+function novoFluxo(id: number, pty: IPty): Sessao['fluxo'] {
+  return fluxoTerminal(pty, (dados) => {
+    const sessao = sessoes.get(id)
+    if (!sessao) return
+    if (sessao.transito !== null) sessao.transito += dados
+    else if (!sessao.dono.isDestroyed()) sessao.dono.send(CANAIS.terminalDados, id, dados)
+  })
+}
+
+const vigiados = new WeakSet<WebContents>()
+
+/** Fechar uma janela leva junto os shells que são dela, e só eles. */
+function vigiarDono(dono: WebContents): void {
+  if (vigiados.has(dono)) return
+  vigiados.add(dono)
+  dono.once('destroyed', () => {
+    for (const [id, sessao] of [...sessoes]) if (sessao.dono === dono) fechar(id)
+  })
+}
+
+/** Conta à janela do mapa quais agentes estão em janelas separadas: barcos e retomada. */
+function avisarFora(): void {
+  const principal = janelaPrincipal()
+  // Saindo do app, a última lista fica valendo: é ela que permite retomar depois.
+  if (!principal || saindo) return
+  const fora: AgenteFora[] = [...sessoes.values()].flatMap((s) =>
+    s.agente && s.dono !== principal.webContents
+      ? [{ agente: s.agente, sessao: s.retomada, mapa: s.mapa }]
+      : []
+  )
+  principal.webContents.send(CANAIS.terminalFora, fora)
+}
+
+/**
+ * Janela de terminal com o fechamento seguro: o X devolve as abas ao Archipel em
+ * vez de matar o que roda nelas.
+ */
+function abrirJanelaTerminal(): WebContents {
+  const janela = criarJanelaTerminal()
+  const conteudo = janela.webContents
+  let devolvendo = false
+  janela.on('close', (evento) => {
+    const temAbas = [...sessoes.values()].some((s) => s.dono === conteudo)
+    if (saindo || !temAbas || !janelaPrincipal()) return
+    evento.preventDefault()
+    if (devolvendo) return
+    devolvendo = true
+    conteudo.send(CANAIS.terminalDevolver)
+    // Se a janela travou, o segundo clique no X volta a tentar.
+    setTimeout(() => (devolvendo = false), 4000)
+  })
+  // Janela travada não devolve nada: aí fecha mesmo, em vez de ficar presa na tela.
+  conteudo.on('render-process-gone', () => janela.destroy())
+  return conteudo
+}
+
+function destinoDaAba(destino: unknown): WebContents {
+  if (typeof destino === 'number') {
+    const alvo = webContents.fromId(destino)
+    if (alvo && !alvo.isDestroyed() && BrowserWindow.fromWebContents(alvo)) return alvo
+  }
+  if (destino !== 'nova') {
+    const principal = janelaPrincipal()
+    if (principal) return principal.webContents
+  }
+  return abrirJanelaTerminal()
 }
 
 /** Mata todos os shells: ao fechar o app, nenhum fica órfão rodando escondido. */
@@ -157,13 +238,74 @@ export function fecharTerminais(): void {
 }
 
 export function registrarTerminal(): void {
+  app.on('before-quit', () => (saindo = true))
+
+  ipcMain.handle(CANAIS.terminalSoltar, (evento, id: unknown): boolean => {
+    const sessao = typeof id === 'number' ? sessoes.get(id) : undefined
+    if (!sessao || sessao.dono !== evento.sender || sessao.transito !== null) return false
+    // O que já estava na fila ainda é do dono antigo; dali em diante, espera.
+    sessao.fluxo.finalizar()
+    sessao.transito = ''
+    sessao.fluxo = novoFluxo(id as number, sessao.pty)
+    sessao.pty.resume()
+    return true
+  })
+
+  ipcMain.handle(CANAIS.terminalEntregar, (evento, id: number, pacote: PacoteTerminal, destino: unknown): void => {
+    const sessao = sessoes.get(id)
+    if (!sessao || sessao.dono !== evento.sender || sessao.transito === null) return
+    const alvo = destinoDaAba(destino)
+    sessao.pacote = pacote
+    sessao.anunciada = false
+    sessao.dono = alvo
+    vigiarDono(alvo)
+    // Janela recém-criada ainda não ouve nada: ela pergunta por `chegadas` ao abrir.
+    alvo.send(CANAIS.terminalChegou)
+    const janela = BrowserWindow.fromWebContents(alvo)
+    if (janela?.isVisible()) janela.focus()
+    avisarFora()
+
+    // Janela de terminal que entregou a última aba não tem mais o que mostrar. Quem
+    // fecha é o main: a página que já tentou fechar uma vez não consegue de novo.
+    const origem = BrowserWindow.fromWebContents(evento.sender)
+    if (origem && origem !== janelaPrincipal()) {
+      setImmediate(() => {
+        const vazia = ![...sessoes.values()].some((s) => s.dono === evento.sender)
+        if (vazia && !origem.isDestroyed()) origem.close()
+      })
+    }
+  })
+
+  ipcMain.handle(CANAIS.terminalChegadas, (evento): ChegadaTerminal[] =>
+    [...sessoes].flatMap(([id, sessao]) => {
+      if (sessao.dono !== evento.sender || !sessao.pacote || sessao.anunciada) return []
+      sessao.anunciada = true
+      const { titulo, nome, ilha, agente, retomada, mapa } = sessao.pacote
+      return [{ id, titulo, nome, ilha, agente, retomada, mapa }]
+    })
+  )
+
+  ipcMain.handle(CANAIS.terminalAdotar, (evento, id: number) => {
+    const sessao = sessoes.get(id)
+    if (!sessao?.pacote || sessao.dono !== evento.sender) throw new Error('A sessão já terminou.')
+    const { conteudo, colunas, linhas } = sessao.pacote
+    const resto = sessao.transito ?? ''
+    sessao.pacote = null
+    sessao.transito = null
+    return { conteudo, colunas, linhas, resto }
+  })
+
+  ipcMain.on(CANAIS.terminalPuxar, (evento, janela: unknown, chave: unknown) => {
+    if (typeof janela !== 'string' || typeof chave !== 'number') return
+    for (const outra of BrowserWindow.getAllWindows()) {
+      if (outra.webContents !== evento.sender)
+        outra.webContents.send(CANAIS.terminalPediram, janela, chave, evento.sender.id)
+    }
+  })
+
   ipcMain.on(CANAIS.terminalTelaCheia, (evento, ativa: boolean) => {
     const janela = BrowserWindow.fromWebContents(evento.sender)
     if (janela && typeof ativa === 'boolean') janela.setFullScreen(ativa)
-  })
-  ipcMain.handle(CANAIS.terminalMemoria, (evento) => {
-    const pid = evento.sender.getOSProcessId()
-    return app.getAppMetrics().find((m) => m.pid === pid)?.memory.workingSetSize ?? 0
   })
   ipcMain.handle(
     CANAIS.terminalAbrir,
@@ -183,6 +325,7 @@ export function registrarTerminal(): void {
         nomeAgente,
         idSessao
       )
+      const mapaDaAba = await obterRaiz()
       const cols = typeof colunas === 'number' && colunas > 0 ? Math.floor(colunas) : 80
       const rows = typeof linhas === 'number' && linhas > 0 ? Math.floor(linhas) : 24
 
@@ -211,20 +354,27 @@ export function registrarTerminal(): void {
 
       const id = proximoId++
       const dono = evento.sender
-      const fluxo = fluxoTerminal(pty, (dados) => {
-        if (!dono.isDestroyed()) dono.send(CANAIS.terminalDados, id, dados)
-      })
-      sessoes.set(id, { pty, dono, fluxo })
-      const aoDestruir = (): void => fechar(id)
-      pty.onData(fluxo.receber)
+      const sessaoNova: Sessao = {
+        pty,
+        dono,
+        fluxo: novoFluxo(id, pty),
+        transito: null,
+        pacote: null,
+        anunciada: true,
+        agente: nomeAgente,
+        retomada: retomada ?? null,
+        mapa: mapaDaAba
+      }
+      sessoes.set(id, sessaoNova)
+      vigiarDono(dono)
+      pty.onData((dados) => sessaoNova.fluxo.receber(dados))
       pty.onExit(({ exitCode }) => {
-        dono.removeListener('destroyed', aoDestruir)
-        fluxo.finalizar()
+        sessaoNova.fluxo.finalizar()
         sessoes.delete(id)
-        if (!dono.isDestroyed()) dono.send(CANAIS.terminalSaiu, id, exitCode)
+        if (!sessaoNova.dono.isDestroyed()) sessaoNova.dono.send(CANAIS.terminalSaiu, id, exitCode)
+        avisarFora()
       })
-      // Recarregar ou fechar a janela leva junto os shells dela.
-      dono.once('destroyed', aoDestruir)
+      avisarFora()
 
       return { id, pasta: cwd, retomada: retomada ?? null }
     }
@@ -256,7 +406,8 @@ export function registrarTerminal(): void {
 
   ipcMain.handle(CANAIS.terminalColarArquivo, () => arquivoDaAreaDeTransferencia())
 
-  ipcMain.on(CANAIS.terminalFechar, (_evento, id: unknown) => {
-    if (typeof id === 'number') fechar(id)
+  ipcMain.on(CANAIS.terminalFechar, (evento, id: unknown) => {
+    // A aba que mudou de janela não é mais de quem a soltou.
+    if (typeof id === 'number' && sessoes.get(id)?.dono === evento.sender) fechar(id)
   })
 }

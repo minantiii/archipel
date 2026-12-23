@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { IBuffer } from '@xterm/xterm'
-import { buscar, moverAba } from './terminal'
+import { buscar, moverAba, nomeDaSessao } from './terminal'
 
 function grade(...linhas: string[]): IBuffer {
   return {
@@ -40,4 +40,12 @@ it('conta as duas células dos caracteres largos na seleção', () => {
   const buffer = grade('船1234')
   expect(buscar(buffer, 6, '船1')).toEqual([{ x: 0, y: 0, tamanho: 3 }])
   expect(buscar(buffer, 6, '34')).toEqual([{ x: 4, y: 0, tamanho: 2 }])
+})
+
+it('nomeDaSessao tira o enfeite do Claude e ignora o título do shell', () => {
+  expect(nomeDaSessao('✳ Corrigir filial do pedido')).toBe('Corrigir filial do pedido')
+  expect(nomeDaSessao('⠂ Corrigir filial do pedido')).toBe('Corrigir filial do pedido')
+  expect(nomeDaSessao('npm run dev')).toBe('npm run dev')
+  for (const t of ['', '✳ ', 'C:\\Program Files\\PowerShell\\7\\pwsh.exe', 'Windows PowerShell', 'Administrador: PowerShell 7', 'pwsh', 'claude.cmd'])
+    expect(nomeDaSessao(t)).toBeNull()
 })

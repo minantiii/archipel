@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { CANAIS } from '@shared/types'
 import type {
   Agente,
+  AgenteFora,
   Idioma,
   Mapa,
   MetaPatch,
@@ -87,6 +88,33 @@ const api: OrganizadorApi = {
   },
 
   terminal: {
+    soltar: (id) => ipcRenderer.invoke(CANAIS.terminalSoltar, id),
+    entregar: (id, pacote, destino) =>
+      ipcRenderer.invoke(CANAIS.terminalEntregar, id, pacote, destino),
+    chegadas: () => ipcRenderer.invoke(CANAIS.terminalChegadas),
+    adotar: (id) => ipcRenderer.invoke(CANAIS.terminalAdotar, id),
+    puxar: (janela, chave) => ipcRenderer.send(CANAIS.terminalPuxar, janela, chave),
+    aoChegar: (callback) => {
+      const ouvinte = (): void => callback()
+      ipcRenderer.on(CANAIS.terminalChegou, ouvinte)
+      return () => ipcRenderer.removeListener(CANAIS.terminalChegou, ouvinte)
+    },
+    aoPedirem: (callback) => {
+      const ouvinte = (_evento: unknown, janela: string, chave: number, destino: number): void =>
+        callback(janela, chave, destino)
+      ipcRenderer.on(CANAIS.terminalPediram, ouvinte)
+      return () => ipcRenderer.removeListener(CANAIS.terminalPediram, ouvinte)
+    },
+    aoDevolver: (callback) => {
+      const ouvinte = (): void => callback()
+      ipcRenderer.on(CANAIS.terminalDevolver, ouvinte)
+      return () => ipcRenderer.removeListener(CANAIS.terminalDevolver, ouvinte)
+    },
+    aoMudarFora: (callback) => {
+      const ouvinte = (_evento: unknown, fora: AgenteFora[]): void => callback(fora)
+      ipcRenderer.on(CANAIS.terminalFora, ouvinte)
+      return () => ipcRenderer.removeListener(CANAIS.terminalFora, ouvinte)
+    },
     abrir: (
       ilha: string | null,
       colunas: number,
@@ -95,7 +123,6 @@ const api: OrganizadorApi = {
       sessao?: string | null
     ) => ipcRenderer.invoke(CANAIS.terminalAbrir, ilha, colunas, linhas, agente ?? null, sessao ?? null),
     telaCheia: (ativa) => ipcRenderer.send(CANAIS.terminalTelaCheia, ativa),
-    memoria: () => ipcRenderer.invoke(CANAIS.terminalMemoria),
     consumiu: (id, tamanho) => ipcRenderer.send(CANAIS.terminalConsumiu, id, tamanho),
     escrever: (id: number, dados: string): void =>
       ipcRenderer.send(CANAIS.terminalEscrever, id, dados),

@@ -148,25 +148,22 @@ Abra com **Ctrl+'** e use **F11** para ocupar a tela. Arraste as abas para mudar
 ordem. **Ctrl+Shift+T** abre outra aba, **Ctrl+Tab** e **Ctrl+Shift+Tab** alternam
 entre elas. Um ponto na aba indica saída recebida em segundo plano.
 
-- Os dois controles de divisão mostram duas abas lado a lado ou uma sobre a outra.
-  Arraste a divisória para ajustar a proporção. Clique de novo no mesmo controle
-  para voltar a um painel sem encerrar a outra sessão.
+- Arraste uma aba para dentro do terminal para dividir a tela, como no encaixe do
+  Windows: as bordas dão metade, os cantos dão um quarto e o meio ocupa tudo. A barra
+  que aparece em cima oferece divisões prontas, de dois a quatro terminais. Os botões
+  **◫**, **⬒** e **⊞** fazem o mesmo sem arrastar. As divisórias mudam o tamanho, e o
+  ponto onde elas se cruzam move as duas. Duplo clique volta ao meio.
+- Solte a aba no mapa ou fora da janela (ou use **⇱**) para ela virar uma janela própria,
+  que pode ir para outro monitor. O que está rodando não para. Para voltar, arraste a aba
+  de volta, use **⇲** ou feche a janela: fechar devolve as abas ao Archipel.
+- A aba mostra o nome da sessão, o título que o Claude dá à conversa. Sem sessão,
+  mostra a pasta.
 - **Ctrl+F** pesquisa o histórico da aba ativa. **Enter** e **Shift+Enter**
   percorrem os resultados. **Esc** volta ao terminal.
-- **IA** ou **Ctrl+Shift+D** abre o painel de agentes. Selecione um trecho no
-  terminal antes de abrir ou use **+ Seleção**. Revise o rascunho e use
-  **Ctrl+Enter** para delegar uma nova tarefa. A tarefa e a resposta ficam
-  salvas nas conversas do mapa. **Continuar conversa** retoma a sessão na CLI.
-- **Abrir em dupla** mostra duas sessões interativas de motores diferentes.
-  Cada agente trabalha na própria pasta. O texto de uma aba só chega ao outro
-  agente quando alguém envia o contexto.
 - Ao reabrir o terminal, **↺** recupera as abas de agentes com retomada disponível.
   O Claude usa o ID reservado na abertura. O Codex usa o ID das tarefas delegadas
   ou abre o seletor de conversas em sessões iniciadas diretamente na CLI.
   A recuperação depende do histórico salvo pelo motor.
-- **FPS** exibe quadros da janela, tempo da última tecla até o próximo desenho
-  do terminal e memória do processo da interface. As medições variam com o foco
-  da janela e a carga do sistema.
 
 ## Time de agentes
 

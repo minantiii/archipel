@@ -42,3 +42,18 @@ export function buscar(buffer: IBuffer, colunas: number, texto: string): Trecho[
   }
   return encontrados
 }
+
+/** Enfeite no começo do título: o Claude Code gira um símbolo enquanto trabalha. */
+const ENFEITE = /^[\s\u2800-\u28ff\u2190-\u21ff\u2500-\u27bf·•*]+/u
+/** Título que é só o shell se anunciando, não o nome de uma sessão. */
+const SO_O_SHELL =
+  /^(?:(?:administrator|administrador): *)?(?:[a-z]:[\\/]|\\\\|(?:windows )?powershell|pwsh\b|cmd\b)|\.(?:exe|cmd|bat)$/i
+
+/**
+ * O nome da sessão a partir do título que o programa manda ao terminal. `null`
+ * quando não há nome de verdade, e aí a aba mostra a pasta.
+ */
+export function nomeDaSessao(titulo: string): string | null {
+  const limpo = titulo.replace(ENFEITE, '').trim()
+  return limpo && !SO_O_SHELL.test(limpo) ? limpo : null
+}

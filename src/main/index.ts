@@ -1,4 +1,4 @@
-import { app, BrowserWindow, shell } from 'electron'
+import { app, BrowserWindow } from 'electron'
 import { join } from 'node:path'
 import { cuidarDeAtualizacoes } from './atualizacao'
 import { carregarIdioma } from './textos'
@@ -6,6 +6,7 @@ import { registrarIpc } from './ipc'
 import { pararObservadorDeAgentes, registrarAgentes } from './agentes/ipc'
 import { pararDeObservar } from './vault/watcher'
 import { fecharTerminais, registrarTerminal } from './terminal'
+import { carregarPagina, definirPrincipal, janelaPrincipal, PREFERENCIAS_COMUNS } from './janelas'
 
 /**
  * Altura da barra de título, casada com a `.topo` do CSS.
@@ -15,8 +16,12 @@ import { fecharTerminais, registrarTerminal } from './terminal'
  */
 const ALTURA_TOPO = 52
 
+/** Faixa livre embaixo dos botões do Windows: sem ela, eles tapam o fio que fecha a `.topo`. */
+const FOLGA_DO_FIO = 3
+
 function criarJanela(): BrowserWindow {
   const janela = new BrowserWindow({
+    ...PREFERENCIAS_COMUNS,
     width: 1400,
     height: 900,
     minWidth: 940,
@@ -37,7 +42,7 @@ function criarJanela(): BrowserWindow {
       // é chapado, então uma cor de ponta deixaria degrau visível no canto.
       color: '#1e1e23',
       symbolColor: '#e6e6ea',
-      height: ALTURA_TOPO
+      height: ALTURA_TOPO - FOLGA_DO_FIO
     },
     // Igual ao `--fundo` do CSS: é a cor que a janela mostra antes do primeiro
     // quadro do renderer, e divergir daqui dá um flash de cor errada ao abrir.
@@ -50,14 +55,8 @@ function criarJanela(): BrowserWindow {
      * do pacote. Sem isto, `npm run dev` abre com o ícone genérico do Electron.
      */
     ...(app.isPackaged ? {} : { icon: join(__dirname, '../../build/icon.png') }),
-    autoHideMenuBar: true,
-    webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true
-    }
   })
+  definirPrincipal(janela)
 
   // Evita o flash branco: só mostra quando o renderer já pintou. Abre
   // maximizada porque o mapa é o app inteiro, e numa janela pequena ele aperta.
@@ -73,19 +72,7 @@ function criarJanela(): BrowserWindow {
   })
 
 
-
-
-  // Links externos vão para o navegador, nunca abrem uma janela Electron.
-  janela.webContents.setWindowOpenHandler(({ url }) => {
-    void shell.openExternal(url)
-    return { action: 'deny' }
-  })
-
-  if (process.env.ELECTRON_RENDERER_URL) {
-    void janela.loadURL(process.env.ELECTRON_RENDERER_URL)
-  } else {
-    void janela.loadFile(join(__dirname, '../renderer/index.html'))
-  }
+  carregarPagina(janela)
 
   return janela
 }
@@ -95,7 +82,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.on('second-instance', () => {
-    const [janela] = BrowserWindow.getAllWindows()
+    const janela = janelaPrincipal()
     if (janela) {
       if (janela.isMinimized()) janela.restore()
       janela.focus()

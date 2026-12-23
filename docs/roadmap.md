@@ -21,13 +21,22 @@ Respondê-las define a ordem das fases.
 
 ## Feito
 
+### Terminais divididos e em outra janela (23/12/2026)
+
+- [x] Arrastar a aba para bordas e cantos divide a tela, até quatro terminais, com barra de divisões prontas
+  - Código: `lib/divisao.ts` (a grade 2x2) e `components/EncaixeTerminal.tsx` (prévia e barra)
+- [x] Aba sai para uma janela própria e volta, sem parar o processo (`src/main/janelas.ts`)
+- [x] Aba com o nome da sessão em vez da pasta
+- [x] Fio do topo não é mais cortado embaixo dos botões do Windows
+- [ ] Testar à mão com dois monitores de escalas diferentes e com uma sessão real do Claude
+
 ### Terminal e painel de IA (12/12/2026, versão 0.1.7)
 
 - [x] Divisão horizontal e vertical com ajuste de proporção, tela cheia e pesquisa no histórico.
 - [x] Reordenação das abas por arraste e atalhos para abrir e alternar.
-- [x] Painel de IA com seleção do terminal, rascunho, delegação e histórico por agente.
-- [x] Abrir duas abas de agentes de motores diferentes lado a lado.
-- [x] Controle de fluxo da saída e medidor de FPS, latência até o desenho e memória da interface.
+- [x] Controle de fluxo da saída.
+- [x] Removidos em 23/12/2026: o medidor de FPS e o painel de IA do terminal (repetia o painel
+      Agentes do topo). Saíram junto o "Abrir em dupla" e o Ctrl+Shift+D.
 - [ ] Validar a retomada com conversas reais de Claude e Codex após reiniciar o aplicativo.
 - [x] Terminal usa o conpty.dll novo do `node-pty` (corrige letra que sobrava na caixa do Claude/Codex no Windows 10).
 - [ ] Medir fluidez em primeiro plano com vários agentes, incluindo atividade e uso de GPU das abas ocultas.

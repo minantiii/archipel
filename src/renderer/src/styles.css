@@ -1738,14 +1738,12 @@ body.redimensionando-terminal {
   flex: 1;
   display: flex;
   min-height: 0;
-  container-type: inline-size;
   position: relative;
 }
-.terminal-area .terminal-corpo { display: flex; min-width: 0; }
-.terminal-corpo.linhas { flex-direction: column; }
-.terminal-quadro { flex: 1; min-width: 0; min-height: 0; position: relative; }
-.terminal-corpo:is(.colunas, .linhas) .terminal-quadro[data-pos="0"] { flex: 0 0 var(--fracao); }
-.terminal-corpo:is(.colunas, .linhas) .terminal-quadro.foco::after {
+/* Grade 2x2 com uma trilha de divisória no meio de cada eixo (`lib/divisao.ts`). */
+.terminal-area .terminal-corpo { display: grid; min-width: 0; }
+.terminal-quadro { min-width: 0; min-height: 0; position: relative; }
+.terminal-corpo.dividido .terminal-quadro.foco::after {
   content: '';
   position: absolute;
   pointer-events: none;
@@ -1753,8 +1751,10 @@ body.redimensionando-terminal {
   border: 1px solid var(--destaque-suave);
   z-index: 5;
 }
-.terminal-divisor { flex: 0 0 5px; background: var(--borda); cursor: col-resize; touch-action: none; }
-.linhas .terminal-divisor { cursor: row-resize; }
+.terminal-divisor { background: var(--borda); touch-action: none; z-index: 6; }
+.terminal-divisor.eixo-x { cursor: col-resize; }
+.terminal-divisor.eixo-y { cursor: row-resize; }
+.terminal-divisor.eixo-xy { cursor: move; z-index: 7; margin: -4px; border-radius: 50%; background: var(--borda-forte); }
 .terminal-divisor:hover, .terminal-divisor:active { background: var(--destaque-suave); }
 .painel-terminal.tela-cheia {
   position: fixed;
@@ -1766,21 +1766,61 @@ body.redimensionando-terminal {
   animation: none;
 }
 .painel-terminal.tela-cheia :is(.alca-terminal,.terminal-maximizar) { display: none; }
+/* Encaixe de abas: prévia da área e divisões prontas, só durante o arraste. */
+.encaixe { position: absolute; inset: 0; z-index: 9; }
+.encaixe-previa {
+  position: absolute;
+  pointer-events: none;
+  background: rgba(var(--destaque-rgb), 0.24);
+  border: 2px solid var(--destaque-suave);
+  border-radius: var(--raio-p);
+  transition: all var(--rapido) var(--suave);
+}
+.encaixe-barra {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 96%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--fundo-flutuante);
+  border: 1px solid var(--borda-forte);
+  border-radius: var(--raio-p);
+  box-shadow: var(--sombra-flutuante);
+}
+.encaixe-barra small { font-size: 11px; color: var(--texto-suave); text-align: center; pointer-events: none; }
+.encaixe-modelos { display: flex; gap: 10px; }
+.encaixe-modelo { position: relative; width: 58px; height: 36px; }
+.encaixe-lugar {
+  position: absolute;
+  background: var(--borda-forte);
+  border: 1px solid var(--fundo-flutuante);
+  border-radius: 4px;
+}
+.encaixe-lugar.mirado { background: var(--destaque-suave); }
+
+/* Janela só de terminal: a barra de abas é a barra de título. A altura casa com
+   `ALTURA_ABAS` do main, e o que não é botão nem aba arrasta a janela. */
+.painel-terminal.destacada { height: 100vh; border-top: none; animation: none; }
+.destacada .terminal-abas {
+  height: 38px;
+  padding-right: calc(100vw - env(titlebar-area-width, 100vw) + 8px);
+  -webkit-app-region: drag;
+}
+.destacada .terminal-abas :is(button, .terminal-aba) { -webkit-app-region: no-drag; }
+.destacada.tela-cheia .terminal-abas { padding-right: 6px; }
+
 .terminal-novidade { background: var(--destaque-suave); width: 7px; height: 7px; border-radius: 50%; }
 .terminal-ferramentas { margin-left: auto; display: flex; flex: none; align-items: center; }
 .terminal-ferramentas + .terminal-maximizar { margin-left: 0; }
 .terminal-ferramentas button { height: 24px; white-space: nowrap; }
-.terminal-ferramentas .terminal-fps { font-size: 11px; }
-.terminal-ferramentas button[aria-pressed=true], .terminal-ferramentas .terminal-delegar,
+.terminal-ferramentas button[aria-pressed=true],
 .terminal-ferramentas .terminal-retomar { color: var(--destaque-suave); background: var(--fundo-elevado); }
 .terminal-lista { min-width: 70px; }
-.terminal-metricas {
-  font: 11px/20px Consolas, monospace;
-  color: var(--texto-suave);
-  padding: 0 12px;
-  text-align: right;
-  border-top: 1px solid var(--borda);
-}
 .terminal-busca {
   position: absolute;
   display: flex;
@@ -1797,35 +1837,8 @@ body.redimensionando-terminal {
   box-shadow: var(--sombra-flutuante);
 }
 .terminal-busca input { width: 185px; min-width: 0; }
-.terminal-busca button, .console-ia button { font-size: 12px; padding: 5px 8px; }
-.console-ia {
-  flex: 0 0 clamp(330px, 36%, 560px);
-  display: flex;
-  flex-direction: column;
-  padding: 10px;
-  gap: 8px;
-  border-left: 1px solid var(--borda-forte);
-  background: var(--fundo-painel);
-  overflow: auto;
-  font-size: 13px;
-}
-@container (max-width: 630px) {
-  .console-ia { position: absolute; inset: 0; z-index: 10; }
-}
-.console-ia header, .console-par, .console-ia footer { display: flex; gap: 6px; align-items: center; }
-.console-ia header button { white-space: nowrap; }
-.console-ia select { min-width: 0; flex: 1; }
-.console-ia small { color: var(--texto-suave); }
-.console-ia .lista-conversas {
-  flex: 1 0 64px;
-  overflow: auto;
-  color: var(--texto-suave);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.console-ia .conversa { flex: none; color: var(--texto); }
-.console-ia pre { font-size: 13px; user-select: text; max-height: none; }
-.console-ia select, .console-ia textarea, .console-ia input, .terminal-busca input {
+.terminal-busca button { font-size: 12px; padding: 5px 8px; }
+.terminal-busca input {
   background: var(--fundo);
   color: var(--texto);
   border: 1px solid var(--borda-forte);
@@ -1833,15 +1846,12 @@ body.redimensionando-terminal {
   padding: 6px;
   font: inherit;
 }
-.console-ia textarea { resize: vertical; min-height: 48px; max-height: 50%; line-height: 1.5; user-select: text; }
-.console-ia textarea:focus { border-color: var(--destaque-suave); }
-.console-ia .enviar-ia { margin-left: auto; color: var(--fundo); background: var(--destaque-suave); }
 
 .terminal-aba {
   display: flex;
   align-items: center;
   gap: 6px;
-  max-width: 200px;
+  max-width: 240px;
   padding: 0 6px 0 12px;
   font-size: 12px;
   color: var(--texto-suave);

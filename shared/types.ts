@@ -232,6 +232,23 @@ export interface OrganizadorApi {
   /** Terminal embutido: shells de verdade no painel embaixo do mapa. */
   terminal: {
     /**
+     * Mudar uma aba de janela, sem parar o que roda nela: `soltar` segura a saída,
+     * `entregar` passa o terminal desenhado ao destino, que o recebe por
+     * `chegadas` e assume com `adotar`.
+     */
+    soltar(id: number): Promise<boolean>
+    entregar(id: number, pacote: PacoteTerminal, destino: DestinoTerminal): Promise<void>
+    chegadas(): Promise<ChegadaTerminal[]>
+    adotar(id: number): Promise<{ conteudo: string; colunas: number; linhas: number; resto: string }>
+    /** Pede à janela dona da aba arrastada que a entregue a esta. */
+    puxar(janela: string, chave: number): void
+    aoChegar(callback: () => void): () => void
+    aoPedirem(callback: (janela: string, chave: number, destino: number) => void): () => void
+    /** A janela de terminal vai fechar: devolver as abas ao Archipel. */
+    aoDevolver(callback: () => void): () => void
+    /** Sessões de agentes que estão em janelas separadas. Só a principal recebe. */
+    aoMudarFora(callback: (fora: AgenteFora[]) => void): () => void
+    /**
      * Abre um shell na pasta da ilha (ou na raiz, com `null`). Com `agente`, em
      * vez do shell roda o motor daquele agente, na ilha dele.
      */
@@ -244,7 +261,6 @@ export interface OrganizadorApi {
       sessao?: string | null
     ): Promise<{ id: number; pasta: string; retomada: string | null }>
     telaCheia(ativa: boolean): void
-    memoria(): Promise<number>
     consumiu(id: number, tamanho: number): void
     escrever(id: number, dados: string): void
     redimensionar(id: number, colunas: number, linhas: number): void
@@ -273,6 +289,33 @@ export interface OrganizadorApi {
   }
 }
 
+/** Uma aba de terminal em viagem de uma janela para outra. */
+export interface ChegadaTerminal {
+  id: number
+  titulo: string
+  nome: string | null
+  ilha: string | null
+  agente: string | null
+  retomada: string | null
+  mapa: string | null
+}
+
+export interface PacoteTerminal extends Omit<ChegadaTerminal, 'id'> {
+  /** O que estava na tela e no histórico, em sequências de terminal. */
+  conteudo: string
+  colunas: number
+  linhas: number
+}
+
+/** Janela nova, a do mapa, ou o número de uma janela já aberta. */
+export type DestinoTerminal = 'nova' | 'principal' | number
+
+export interface AgenteFora {
+  agente: string
+  sessao: string | null
+  mapa: string | null
+}
+
 /** Nomes dos canais de IPC. Usados pelo preload e pelo main — nunca pelo renderer. */
 export const CANAIS = {
   sistemaVersoes: 'sistema:versoes',
@@ -285,10 +328,18 @@ export const CANAIS = {
   terminalFechar: 'terminal:fechar',
   terminalColarArquivo: 'terminal:colar-arquivo',
   terminalTelaCheia: 'terminal:tela-cheia',
-  terminalMemoria: 'terminal:memoria',
   terminalConsumiu: 'terminal:consumiu',
   terminalDados: 'terminal:dados',
   terminalSaiu: 'terminal:saiu',
+  terminalSoltar: 'terminal:soltar',
+  terminalEntregar: 'terminal:entregar',
+  terminalChegadas: 'terminal:chegadas',
+  terminalAdotar: 'terminal:adotar',
+  terminalPuxar: 'terminal:puxar',
+  terminalChegou: 'terminal:chegou',
+  terminalPediram: 'terminal:pediram',
+  terminalDevolver: 'terminal:devolver',
+  terminalFora: 'terminal:fora',
 
   mapaObterRaiz: 'mapa:obter-raiz',
   mapaEscolherRaiz: 'mapa:escolher-raiz',
