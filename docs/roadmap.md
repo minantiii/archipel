@@ -21,6 +21,17 @@ Respondê-las define a ordem das fases.
 
 ## Feito
 
+### Retomar conversas (28/12/2026, ainda sem versão publicada)
+
+- [x] Conversas do Claude e do Codex em terminal comum também são retomáveis, não só as de agentes
+- [x] Sair do motor ou fechar a aba mantém a conversa na lista do **↺**
+- [x] O Codex volta direto para a conversa, sem passar pelo seletor
+  - Código: `src/main/conversas/` e `components/ConversasTerminal.tsx`
+  - O Codex roda as conversas de todas as abas num servidor só, em segundo plano: o PID não
+    diz a aba. Por isso a ligação é pelo nome da conversa no título do terminal
+- [x] Testado com conversas reais dos dois, matando o app à força
+- [ ] Testar retomada de abas de agentes e com o PC desligado de verdade
+
 ### Atualização sem fechar o app na cara (23/12/2026, versão 0.1.8)
 
 - [x] App reaberto durante a instalação silenciosa era encerrado e não voltava: agora volta sozinho (`build/instalador.nsh`)
@@ -42,7 +53,7 @@ Respondê-las define a ordem das fases.
 - [x] Controle de fluxo da saída.
 - [x] Removidos em 23/12/2026: o medidor de FPS e o painel de IA do terminal (repetia o painel
       Agentes do topo). Saíram junto o "Abrir em dupla" e o Ctrl+Shift+D.
-- [ ] Validar a retomada com conversas reais de Claude e Codex após reiniciar o aplicativo.
+- [x] Validar a retomada com conversas reais de Claude e Codex após reiniciar o aplicativo.
 - [x] Terminal usa o conpty.dll novo do `node-pty` (corrige letra que sobrava na caixa do Claude/Codex no Windows 10).
 - [ ] Medir fluidez em primeiro plano com vários agentes, incluindo atividade e uso de GPU das abas ocultas.
 

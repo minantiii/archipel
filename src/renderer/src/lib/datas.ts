@@ -91,3 +91,15 @@ export function porExtenso(iso: string | null): string | null {
   const quando = new Date(iso)
   return Number.isNaN(quando.getTime()) ? null : quando.toLocaleString('pt-BR')
 }
+
+/** "há 5 minutos", "há 3 horas", "ontem": para o que muda ao longo do dia. */
+export function haQuantoTempo(iso: string, idioma: string, agora: number = Date.now()): string | null {
+  const quando = Date.parse(iso)
+  // Sem data confiável o registro guarda o ano de 1970: melhor não dizer nada.
+  if (!quando || quando <= 0) return null
+  const minutos = Math.max(0, (agora - quando) / 60000)
+  const relativo = new Intl.RelativeTimeFormat(idioma, { numeric: 'auto' })
+  if (minutos < 60) return relativo.format(-Math.round(minutos), 'minute')
+  if (minutos < 60 * 24) return relativo.format(-Math.round(minutos / 60), 'hour')
+  return relativo.format(-Math.round(minutos / 1440), 'day')
+}

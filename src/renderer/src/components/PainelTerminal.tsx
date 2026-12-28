@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { BuscaTerminal } from './FerramentasTerminal'
+import ConversasTerminal from './ConversasTerminal'
 import EncaixeTerminal, { type AlvoEncaixe } from './EncaixeTerminal'
 import { moverAba, nomeDaSessao } from '../lib/terminal'
 import {
@@ -13,7 +14,7 @@ import {
   type Modelo,
   type Quadros
 } from '../lib/divisao'
-import type { AgenteFora, DestinoTerminal, PacoteTerminal } from '@shared/types'
+import type { ConversaSalva, DestinoTerminal, PacoteTerminal } from '@shared/types'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { SerializeAddon } from '@xterm/addon-serialize'
@@ -60,7 +61,6 @@ interface Aba {
   /** O nome que o programa deu à sessão (o Claude resume a conversa no título). */
   nome: string | null
   mapa: string | null
-  retomada?: string | null
   novaSaida?: boolean
   /** Shell que já roda e chegou de outra janela, em vez de um novo. */
   adotar?: number
@@ -109,8 +109,6 @@ interface Props {
   onAltura?: (altura: number) => void
   /** Espaço à direita ocupado pelo painel da ilha, para o terminal não ficar embaixo dele. */
   recuoDireita?: number
-  /** Agentes em janelas separadas: contam para retomar depois. */
-  fora?: AgenteFora[]
   /** O painel é a janela inteira, fora do mapa. */
   destacada?: boolean
 }
@@ -119,14 +117,12 @@ interface Props {
 type Desenho = Pick<PacoteTerminal, 'conteudo' | 'colunas' | 'linhas'> & { id: number }
 
 const semAltura = (): void => undefined
-const NINGUEM_FORA: AgenteFora[] = []
 
 export default function PainelTerminal({
   visivel,
   altura = ALTURA_PADRAO_TERMINAL,
   onAltura = semAltura,
   recuoDireita = 0,
-  fora = NINGUEM_FORA,
   destacada = false
 }: Props): React.JSX.Element {
   const t = useStore((e) => e.t)
@@ -150,9 +146,9 @@ export default function PainelTerminal({
   /** Aba no ar: a chave dela, ou `DE_FORA`. */
   const [arrastando, setArrastando] = useState<number | null>(null)
   const atual = terminais.current.get(ativa ?? -1)
-  const [salvas, setSalvas] = useState<{ agente: string; sessao: string }[]>([])
-  const chaveSalvas = 'archipel:sessoes:' + raiz
-  const [carregada, setCarregada] = useState('')
+  const [conversas, setConversas] = useState<ConversaSalva[]>([])
+  const [verConversas, setVerConversas] = useState(false)
+  const estavamAbertas = conversas.filter((c) => c.aberta).length
   const proximaChave = useRef(1)
   const ultimoPedido = useRef(0)
 
@@ -186,25 +182,32 @@ export default function PainelTerminal({
   const ativar = (chave: number): void =>
     mostrar(trocar(quadrosAtuais.current, ativaAtual.current, chave), chave)
 
+  // Só a janela do mapa mostra a lista: é nela que as conversas voltam a abrir.
   useEffect(() => {
-    if (destacada || !raiz || !time || carregada === chaveSalvas) return
-    setCarregada(chaveSalvas)
-    try {
-      const itens = JSON.parse(localStorage.getItem(chaveSalvas) ?? '[]')
-      setSalvas(itens.filter((s: { agente: string; sessao: string }) =>
-        time.agentes.some((a) => a.nome === s.agente) && /^[\w-]{1,100}$/.test(s.sessao)))
-    } catch { setSalvas([]) }
-  }, [chaveSalvas, time, raiz, carregada, destacada])
+    if (destacada) return
+    let vale = true
+    const buscarConversas = (): void =>
+      void window.api.terminal.conversas().then((lista) => {
+        if (!vale) return
+        setConversas(lista)
+        if (lista.length === 0) setVerConversas(false)
+      })
+    buscarConversas()
+    const parar = window.api.terminal.aoMudarConversas(buscarConversas)
+    return () => {
+      vale = false
+      parar()
+    }
+  }, [raiz, destacada])
 
-  // Só a janela do mapa grava: ela sabe das próprias abas e das que estão fora.
-  useEffect(() => {
-    if (destacada || !raiz || carregada !== chaveSalvas || !time) return
-    const sessoes = abas.flatMap((a) => a.mapa === raiz && a.agente && a.retomada
-      ? [{ agente: a.agente, sessao: a.retomada }] : [])
-    const separadas = fora.flatMap((f) => f.mapa === raiz && f.sessao && !sessoes.some((s) => s.sessao === f.sessao)
-      ? [{ agente: f.agente, sessao: f.sessao }] : [])
-    localStorage.setItem(chaveSalvas, JSON.stringify([...salvas, ...sessoes, ...separadas]))
-  }, [abas, salvas, chaveSalvas, raiz, time, carregada, fora, destacada])
+  function retomar(lista: ConversaSalva[]): void {
+    setVerConversas(false)
+    // Agente apagado: a conversa volta num terminal comum, na mesma pasta.
+    for (const c of lista) {
+      const agente = time?.agentes.some((a) => a.nome === c.agente && a.motor === c.motor) ? c.agente : null
+      novaAba(null, agente, c.id)
+    }
+  }
 
   /** Põe a aba na lista, sem mexer no que está na tela. */
   function criarAba(dados: Partial<Aba>): number {
@@ -213,7 +216,7 @@ export default function PainelTerminal({
     const titulo = agente ? `⛵ ${agente}${sessao ? ' ↺' : ''}` : (ilha ?? '…')
     guardarAbas([
       ...abasAtuais.current,
-      { titulo, nome: null, mapa: raiz, retomada: sessao, ...dados, chave, ilha, agente, sessao }
+      { titulo, nome: null, mapa: raiz, ...dados, chave, ilha, agente, sessao }
     ])
     return chave
   }
@@ -351,8 +354,8 @@ export default function PainelTerminal({
       const aba = abasAtuais.current.find((a) => a.chave === chave)
       if (!desenho || !aba) return
       const { id, ...tela } = desenho
-      const { titulo, nome, ilha, agente, mapa, retomada = null } = aba
-      await window.api.terminal.entregar(id, { ...tela, titulo, nome, ilha, agente, mapa, retomada }, destino)
+      const { titulo, nome, ilha, agente, mapa } = aba
+      await window.api.terminal.entregar(id, { ...tela, titulo, nome, ilha, agente, mapa }, destino)
       fecharAba(chave)
     } finally {
       viajando.current.delete(chave)
@@ -612,12 +615,11 @@ export default function PainelTerminal({
           +
         </button>
         <div className="terminal-ferramentas">
-          {salvas.length > 0 && <button className="terminal-retomar"
-            title={pt ? 'Retomar agentes do mapa. O Codex pode pedir a conversa.' : 'Restore agents. Codex may ask which session.'}
-            onClick={() => {
-              for (const s of salvas) novaAba(null, s.agente, s.sessao)
-              setSalvas([])
-            }}>↺ {salvas.length}</button>}
+          {conversas.length > 0 && <button
+            className={estavamAbertas > 0 ? 'terminal-retomar pendente' : 'terminal-retomar'}
+            title={pt ? 'Retomar conversas do Claude e do Codex' : 'Resume Claude and Codex conversations'}
+            aria-expanded={verConversas}
+            onClick={() => setVerConversas(!verConversas)}>↺{estavamAbertas > 0 && ` ${estavamAbertas}`}</button>}
           <button title="Ctrl+F" aria-label={pt ? 'Buscar' : 'Find'} onClick={() => setBusca(!busca)}>⌕</button>
           <button title={pt ? 'Lado a lado' : 'Side by side'} aria-pressed={dividido && segueModelo(quadros, 'colunas')} onClick={() => dividir('colunas')}>◫</button>
           <button title={pt ? 'Um sobre o outro' : 'Stacked'} aria-pressed={dividido && segueModelo(quadros, 'linhas')} onClick={() => dividir('linhas')}>⬒</button>
@@ -682,10 +684,9 @@ export default function PainelTerminal({
                 onSaida={() => {
                   if (!aparece && !aba.novaSaida) atualizar(aba.chave, { novaSaida: true })
                 }}
-                onPasta={(pasta, retomada) => atualizar(aba.chave, {
-                  titulo: aba.agente ? aba.titulo : pasta,
-                  retomada
-                })}
+                onPasta={(pasta) => {
+                  if (!aba.agente) atualizar(aba.chave, { titulo: pasta })
+                }}
                 onNome={(bruto) => {
                   // O Claude reescreve o título a cada giro do símbolo: só o nome importa.
                   const nome = nomeDaSessao(bruto)
@@ -706,6 +707,9 @@ export default function PainelTerminal({
               onSoltar={soltarAba}
             />
           )}
+          {visivel && verConversas && <ConversasTerminal conversas={conversas} pt={pt} onRetomar={retomar}
+            onEsquecer={(id) => void window.api.terminal.esquecerConversa(id)}
+            fechar={() => { setVerConversas(false); atual?.focus() }} />}
           {visivel && busca && atual && <BuscaTerminal key={ativa} term={atual}
             fechar={() => { setBusca(false); atual.clearSelection(); atual.focus() }} />}
         </div>
@@ -725,7 +729,7 @@ interface PropsSessao {
   tema: TemaId
   visivel: boolean
   onSaida: () => void
-  onPasta: (pasta: string, retomada: string | null) => void
+  onPasta: (pasta: string) => void
   onNome: (titulo: string) => void
   onSaiu: () => void
 }
@@ -976,9 +980,9 @@ function Sessao({ registrar, ilha, agente, sessao, adotar, ativa, visivel, tema,
     }
 
     const abrir = async (): Promise<void> => {
-      const { id, pasta, retomada } = await window.api.terminal.abrir(ilha, term.cols, term.rows, agente, sessao)
+      const { id, pasta } = await window.api.terminal.abrir(ilha, term.cols, term.rows, agente, sessao)
       if (encerrado) return window.api.terminal.fechar(id)
-      callbacks.current.onPasta(pasta.split(/[\\/]/).filter(Boolean).pop() ?? pasta, retomada)
+      callbacks.current.onPasta(pasta.split(/[\\/]/).filter(Boolean).pop() ?? pasta)
       ligar(id)
     }
 

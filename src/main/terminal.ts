@@ -4,9 +4,27 @@ import { app, BrowserWindow, clipboard, ipcMain, webContents, type WebContents }
 import { promises as fs } from 'node:fs'
 import { basename, delimiter, extname, join } from 'node:path'
 import { spawn, type IPty } from 'node-pty'
-import { CANAIS, type AgenteFora, type ChegadaTerminal, type PacoteTerminal } from '@shared/types'
+import {
+  CANAIS,
+  type AgenteFora,
+  type ChegadaTerminal,
+  type MotorAgente,
+  type PacoteTerminal
+} from '@shared/types'
 import { obterRaiz } from './vault/config'
 import { ambienteDoArchipel, sessaoDoAgente } from './agentes/ipc'
+import { comandoRetomar } from './agentes/motores'
+import {
+  acharConversa,
+  anotarConversa,
+  conversasParaRetomar,
+  cuidarDasConversas,
+  esquecerConversa,
+  soltarConversa,
+  type AbaVigiada
+} from './conversas'
+import { ID_VALIDO } from './conversas/registro'
+import { leitorDeTitulo } from './conversas/titulo'
 import { criarJanelaTerminal, janelaPrincipal } from './janelas'
 
 /**
@@ -17,7 +35,7 @@ import { criarJanelaTerminal, janelaPrincipal } from './janelas'
  * resolve a pasta, sempre dentro da raiz do mapa, é este lado.
  */
 
-interface Sessao {
+interface Sessao extends AbaVigiada {
   pty: IPty
   fluxo: ReturnType<typeof fluxoTerminal>
   dono: WebContents
@@ -27,9 +45,6 @@ interface Sessao {
   pacote: PacoteTerminal | null
   /** A janela nova já soube que a aba chegou. */
   anunciada: boolean
-  agente: string | null
-  retomada: string | null
-  mapa: string | null
 }
 
 const sessoes = new Map<number, Sessao>()
@@ -92,25 +107,51 @@ export function ambienteLimpo(): NodeJS.ProcessEnv {
   return ambiente
 }
 
-/** O que a aba roda: o shell padrão, ou o motor de um agente. */
+interface Programa {
+  arquivo: string
+  args: string[]
+  cwd: string
+  /** A conversa que já se sabe qual é, antes de o motor abrir. */
+  conversa?: { motor: MotorAgente; id: string }
+}
+
+/**
+ * Uma conversa que rodava num terminal comum: abre o shell na pasta dela e chama o
+ * motor lá dentro, para sair dele devolver o shell, como antes.
+ */
+async function programaDaConversa(id: string): Promise<Programa> {
+  const salva = await acharConversa(id, await obterRaiz())
+  if (!salva) throw new Error('Esta conversa não está mais na lista.')
+  const pasta = await fs.stat(salva.pasta).catch(() => null)
+  if (!pasta?.isDirectory()) throw new Error(`A pasta desta conversa não existe mais: ${salva.pasta}`)
+
+  const { programa, args } = comandoRetomar(salva.motor, salva.id)
+  const caminho = await acharNoPath(programa)
+  if (!caminho) throw new Error(`Não encontrei "${programa}" no PATH.`)
+  const conversa = { motor: salva.motor, id: salva.id }
+  if (process.platform !== 'win32') return { arquivo: caminho, args, cwd: salva.pasta, conversa }
+  // O id já foi validado ao ler o registro; o caminho pode ter aspas simples.
+  const linha = `& '${caminho.replace(/'/g, "''")}' ${args.join(' ')}`
+  return { arquivo: await shellPadrao(), args: ['-NoExit', '-Command', linha], cwd: salva.pasta, conversa }
+}
+
+/** O que a aba roda: o shell padrão, uma conversa retomada, ou o motor de um agente. */
 async function programaDaAba(
   ilha: string | null,
   agente: string | null,
   sessao: string | null
-): Promise<{ arquivo: string; args: string[]; cwd: string; retomada?: string }> {
+): Promise<Programa> {
+  if (!agente && sessao) return programaDaConversa(sessao)
   if (!agente) return { arquivo: await shellPadrao(), args: [], cwd: await pastaInicial(ilha) }
 
-  const escolher = sessao === 'archipel-picker'
-  const { comando, pasta } = await sessaoDoAgente(agente, escolher ? null : sessao)
-  let retomada = sessao ?? undefined
+  const { comando, pasta, agente: dados } = await sessaoDoAgente(agente, sessao)
+  let id = sessao
   if (comando.programa === 'claude' && !sessao) {
-    retomada = randomUUID()
-    comando.args.unshift('--session-id', retomada)
-  } else if (comando.programa === 'codex' && (escolher || !sessao)) {
-    // A CLI interativa não devolve o ID. Nunca adivinhe a conversa da pasta.
-    retomada = 'archipel-picker'
-    if (escolher) comando.args = ['resume']
-  } else if (escolher) throw new Error('O motor deste agente mudou.')
+    id = randomUUID()
+    comando.args.unshift('--session-id', id)
+  }
+  // O Codex não aceita um id escolhido aqui: o dele aparece depois, em `conversas/`.
+  const conversa = id ? { motor: dados.motor, id } : undefined
   const caminho = await acharNoPath(comando.programa)
   if (!caminho) {
     // Sem o motor instalado, a aba abre um shell explicando, em vez de sumir.
@@ -123,9 +164,9 @@ async function programaDaAba(
   }
   // `.cmd` não roda direto pelo ConPTY: passa pelo `cmd.exe`.
   if (['.cmd', '.bat'].includes(extname(caminho).toLowerCase())) {
-    return { arquivo: 'cmd.exe', args: ['/d', '/c', caminho, ...comando.args], cwd: pasta, retomada }
+    return { arquivo: 'cmd.exe', args: ['/d', '/c', caminho, ...comando.args], cwd: pasta, conversa }
   }
-  return { arquivo: caminho, args: comando.args, cwd: pasta, retomada }
+  return { arquivo: caminho, args: comando.args, cwd: pasta, conversa }
 }
 
 /**
@@ -155,6 +196,7 @@ function fechar(id: number): void {
   const sessao = sessoes.get(id)
   if (!sessao) return
   sessoes.delete(id)
+  soltarConversa(sessao)
   try {
     sessao.pty.kill()
   } catch {
@@ -184,15 +226,12 @@ function vigiarDono(dono: WebContents): void {
   })
 }
 
-/** Conta à janela do mapa quais agentes estão em janelas separadas: barcos e retomada. */
+/** Conta à janela do mapa quais agentes estão em janelas separadas, por causa dos barcos. */
 function avisarFora(): void {
   const principal = janelaPrincipal()
-  // Saindo do app, a última lista fica valendo: é ela que permite retomar depois.
   if (!principal || saindo) return
   const fora: AgenteFora[] = [...sessoes.values()].flatMap((s) =>
-    s.agente && s.dono !== principal.webContents
-      ? [{ agente: s.agente, sessao: s.retomada, mapa: s.mapa }]
-      : []
+    s.agente && s.dono !== principal.webContents ? [{ agente: s.agente }] : []
   )
   principal.webContents.send(CANAIS.terminalFora, fora)
 }
@@ -240,6 +279,18 @@ export function fecharTerminais(): void {
 export function registrarTerminal(): void {
   app.on('before-quit', () => (saindo = true))
 
+  cuidarDasConversas(
+    () => [...sessoes.values()],
+    () => {
+      const principal = janelaPrincipal()
+      if (principal && !saindo) principal.webContents.send(CANAIS.terminalConversasMudaram)
+    }
+  )
+  ipcMain.handle(CANAIS.terminalConversas, async () => conversasParaRetomar(await obterRaiz()))
+  ipcMain.handle(CANAIS.terminalEsquecerConversa, async (_evento, id: unknown): Promise<void> => {
+    if (typeof id === 'string') await esquecerConversa(id)
+  })
+
   ipcMain.handle(CANAIS.terminalSoltar, (evento, id: unknown): boolean => {
     const sessao = typeof id === 'number' ? sessoes.get(id) : undefined
     if (!sessao || sessao.dono !== evento.sender || sessao.transito !== null) return false
@@ -280,8 +331,8 @@ export function registrarTerminal(): void {
     [...sessoes].flatMap(([id, sessao]) => {
       if (sessao.dono !== evento.sender || !sessao.pacote || sessao.anunciada) return []
       sessao.anunciada = true
-      const { titulo, nome, ilha, agente, retomada, mapa } = sessao.pacote
-      return [{ id, titulo, nome, ilha, agente, retomada, mapa }]
+      const { titulo, nome, ilha, agente, mapa } = sessao.pacote
+      return [{ id, titulo, nome, ilha, agente, mapa }]
     })
   )
 
@@ -319,8 +370,8 @@ export function registrarTerminal(): void {
     ) => {
       const nomeAgente = typeof agente === 'string' && agente ? agente : null
       // Id de sessão vai como argumento do motor: só letras, números e traços.
-      const idSessao = typeof sessao === 'string' && /^[\w-]{1,100}$/.test(sessao) ? sessao : null
-      const { arquivo, args, cwd, retomada } = await programaDaAba(
+      const idSessao = typeof sessao === 'string' && ID_VALIDO.test(sessao) ? sessao : null
+      const { arquivo, args, cwd, conversa } = await programaDaAba(
         typeof ilha === 'string' ? ilha : null,
         nomeAgente,
         idSessao
@@ -346,6 +397,7 @@ export function registrarTerminal(): void {
       // (sobra uma letra digitada na caixa do Claude/Codex). O `node-pty` traz o
       // conpty.dll novo (o mesmo do Windows Terminal); se ele não carregar, usa o do sistema.
       let pty: IPty
+      const abertaEm = Date.now()
       try {
         pty = spawn(arquivo, args, { ...opcoes, useConptyDll: process.platform === 'win32' })
       } catch {
@@ -362,21 +414,35 @@ export function registrarTerminal(): void {
         pacote: null,
         anunciada: true,
         agente: nomeAgente,
-        retomada: retomada ?? null,
-        mapa: mapaDaAba
+        mapa: mapaDaAba,
+        abertaEm,
+        // Lido na hora: o `node-pty` só sabe o PID depois que o ConPTY conecta.
+        get pid() {
+          return pty.pid
+        },
+        titulo: '',
+        conversa: conversa ? { id: conversa.id, vista: false } : null
       }
       sessoes.set(id, sessaoNova)
+      if (conversa) {
+        void anotarConversa({ ...conversa, pasta: cwd, agente: nomeAgente, mapa: mapaDaAba, titulo: null })
+      }
       vigiarDono(dono)
-      pty.onData((dados) => sessaoNova.fluxo.receber(dados))
+      const lerTitulo = leitorDeTitulo((titulo) => (sessaoNova.titulo = titulo))
+      pty.onData((dados) => {
+        lerTitulo(dados)
+        sessaoNova.fluxo.receber(dados)
+      })
       pty.onExit(({ exitCode }) => {
         sessaoNova.fluxo.finalizar()
         sessoes.delete(id)
+        soltarConversa(sessaoNova)
         if (!sessaoNova.dono.isDestroyed()) sessaoNova.dono.send(CANAIS.terminalSaiu, id, exitCode)
         avisarFora()
       })
       avisarFora()
 
-      return { id, pasta: cwd, retomada: retomada ?? null }
+      return { id, pasta: cwd }
     }
   )
 

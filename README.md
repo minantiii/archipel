@@ -160,10 +160,13 @@ entre elas. Um ponto na aba indica saída recebida em segundo plano.
   mostra a pasta.
 - **Ctrl+F** pesquisa o histórico da aba ativa. **Enter** e **Shift+Enter**
   percorrem os resultados. **Esc** volta ao terminal.
-- Ao reabrir o terminal, **↺** recupera as abas de agentes com retomada disponível.
-  O Claude usa o ID reservado na abertura. O Codex usa o ID das tarefas delegadas
-  ou abre o seletor de conversas em sessões iniciadas diretamente na CLI.
-  A recuperação depende do histórico salvo pelo motor.
+- **↺** lista as conversas do Claude e do Codex que passaram pelos terminais deste mapa,
+  inclusive as abertas digitando `claude` ou `codex` num terminal comum. As que estavam
+  abertas quando o app fechou (ou o PC desligou) voltam todas com um clique; sair do motor
+  ou fechar a aba mantém a conversa na lista. O **×** só tira da lista, não apaga a conversa.
+- A lista fica em `%APPDATA%\archipel\conversas.json`. O Claude é achado pelo processo; o
+  Codex, pelo nome da conversa no título do terminal. Conversa sem nenhuma mensagem não
+  entra, e se duas do Codex tiverem o mesmo nome o app não escolhe por você.
 
 ## Time de agentes
 

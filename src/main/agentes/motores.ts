@@ -125,6 +125,13 @@ export function comandoInterativo(agente: Agente, prompt: string, sessao: string
   }
 }
 
+/** Volta a uma conversa fora do time: só o motor e o id, sem papel nem modelo. */
+export function comandoRetomar(motor: MotorAgente, id: string): { programa: string; args: string[] } {
+  if (motor === 'claude') return { programa: 'claude', args: ['--resume', id] }
+  if (motor === 'codex') return { programa: 'codex', args: ['resume', id] }
+  return { programa: 'agy', args: ['--conversation', id] }
+}
+
 /** `-m modelo` do `codex`, que vale tanto na sessão quanto no `exec`. */
 function modeloCodex(agente: Agente): string[] {
   return agente.modelo ? ['-m', agente.modelo] : []

@@ -123,6 +123,13 @@ const api: OrganizadorApi = {
       agente?: string | null,
       sessao?: string | null
     ) => ipcRenderer.invoke(CANAIS.terminalAbrir, ilha, colunas, linhas, agente ?? null, sessao ?? null),
+    conversas: () => ipcRenderer.invoke(CANAIS.terminalConversas),
+    esquecerConversa: (id) => ipcRenderer.invoke(CANAIS.terminalEsquecerConversa, id),
+    aoMudarConversas: (callback) => {
+      const ouvinte = (): void => callback()
+      ipcRenderer.on(CANAIS.terminalConversasMudaram, ouvinte)
+      return () => ipcRenderer.removeListener(CANAIS.terminalConversasMudaram, ouvinte)
+    },
     telaCheia: (ativa) => ipcRenderer.send(CANAIS.terminalTelaCheia, ativa),
     consumiu: (id, tamanho) => ipcRenderer.send(CANAIS.terminalConsumiu, id, tamanho),
     escrever: (id: number, dados: string): void =>

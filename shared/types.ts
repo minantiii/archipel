@@ -259,9 +259,17 @@ export interface OrganizadorApi {
       colunas: number,
       linhas: number,
       agente?: string | null,
-      /** Com `agente`: retoma esta sessão do motor em vez de começar uma nova. */
+      /**
+       * Retoma esta conversa em vez de começar uma nova. Sem `agente`, ela precisa
+       * estar entre as `conversas`: a pasta e o motor vêm de lá.
+       */
       sessao?: string | null
-    ): Promise<{ id: number; pasta: string; retomada: string | null }>
+    ): Promise<{ id: number; pasta: string }>
+    /** Conversas deste mapa que não estão abertas, da mais recente para a mais antiga. */
+    conversas(): Promise<ConversaSalva[]>
+    /** Tira da lista. A conversa em si continua guardada pelo motor. */
+    esquecerConversa(id: string): Promise<void>
+    aoMudarConversas(callback: () => void): () => void
     telaCheia(ativa: boolean): void
     consumiu(id: number, tamanho: number): void
     escrever(id: number, dados: string): void
@@ -298,7 +306,6 @@ export interface ChegadaTerminal {
   nome: string | null
   ilha: string | null
   agente: string | null
-  retomada: string | null
   mapa: string | null
 }
 
@@ -314,8 +321,21 @@ export type DestinoTerminal = 'nova' | 'principal' | number
 
 export interface AgenteFora {
   agente: string
-  sessao: string | null
+}
+
+/** Conversa de um motor que passou por um terminal do Archipel e pode ser retomada. */
+export interface ConversaSalva {
+  motor: MotorAgente
+  /** O id que o próprio motor deu à conversa. */
+  id: string
+  /** Onde ela roda. O Claude só acha a conversa a partir da mesma pasta. */
+  pasta: string
+  agente: string | null
   mapa: string | null
+  titulo: string | null
+  vistaEm: string
+  /** Estava na tela quando o app fechou, ou ainda está. */
+  aberta: boolean
 }
 
 /** Nomes dos canais de IPC. Usados pelo preload e pelo main — nunca pelo renderer. */
@@ -342,6 +362,9 @@ export const CANAIS = {
   terminalPediram: 'terminal:pediram',
   terminalDevolver: 'terminal:devolver',
   terminalFora: 'terminal:fora',
+  terminalConversas: 'terminal:conversas',
+  terminalEsquecerConversa: 'terminal:esquecer-conversa',
+  terminalConversasMudaram: 'terminal:conversas-mudaram',
 
   mapaObterRaiz: 'mapa:obter-raiz',
   mapaEscolherRaiz: 'mapa:escolher-raiz',

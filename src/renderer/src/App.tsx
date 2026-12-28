@@ -638,7 +638,6 @@ export default function App(): React.JSX.Element {
             visivel={terminalVisivel}
             altura={alturaTerminal}
             onAltura={setAlturaTerminal}
-            fora={fora}
             recuoDireita={ilhaSelecionada || painelAgentes ? 320 : 0}
           />
         </div>
